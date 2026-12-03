@@ -69,6 +69,13 @@ export function matches(keyword: string, comment: string): boolean {
   });
 }
 
+// The whole message is the keyword, give or take case, punctuation and emoji. For the DM keywords FewChat adds itself
+// (addDmTrigger): they're a post's comment keyword, often an everyday word (VIDEO, CHAT), and in a DM that word inside
+// a sentence isn't someone asking for the post's link.
+export function isJust(keyword: string, text: string): boolean {
+  return keyword.split(",").some((k) => words(k).trim() !== "" && words(k) === words(text));
+}
+
 // Post-specific triggers win over account-wide ones; oldest first within each.
 export async function findTrigger(db: D1Database, c: MetaComment): Promise<Trigger | null> {
   const { results } = await db

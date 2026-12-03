@@ -982,6 +982,7 @@ function setSource(t, v) {
     var old = G.trigger;
     G.trigger = { source: "comment", keyword: t.keyword === "*" ? "" : t.keyword, media_id: null, public_reply: null };
     t.source = old.source; t.keyword = old.keyword; t.media_id = old.media_id; t.public_reply = null;
+    delete t.auto; // the row now holds the old main trigger, which nobody added automatically
     curTrig = "main";
     return;
   }
@@ -1000,7 +1001,7 @@ function triggerForm() {
     });
   }
   out.push(lbl(list.length > 1 ? "Trigger " + (list.map(function (x) { return x.id; }).indexOf(curTrig) + 1) + " of " + list.length : "When…"), pick(t.source, opts, function (v) { setSource(t, v); }));
-  if (t.auto) out.push(h("p", { class: "hint", text: "FewChat added this when Instagram started refusing this post's comment DMs, because the public reply tells people to DM the keyword. Remove it if you don't want it." }));
+  if (t.auto) out.push(h("p", { class: "hint", text: "FewChat added this when Instagram started refusing this post's comment DMs, because the public reply tells people to DM the keyword. It only answers a DM that is just this word, not a sentence with the word in it. Remove it if you don't want it." }));
   if (t.source === "dm") out.push(h("p", { class: "hint", text: "A DM keyword can start only one live automation, so the same word can't be on two." }));
   if (t.source === "comment" || t.source === "dm" || t.source === "story") {
     out.push(lbl("Keywords"), inp(t.keyword === "*" && t.source !== "story" ? "*" : t.keyword, function (v) { t.keyword = v; }, { placeholder: "guide, ai   (* = anything)" }));

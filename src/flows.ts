@@ -7,7 +7,7 @@
 // something the flow didn't answer.
 
 import { markOutgoing } from "./autonomy";
-import { matches, type Trigger } from "./comments";
+import { isJust, matches, type Trigger } from "./comments";
 import * as db from "./db";
 import { DB_BLIP, logError } from "./health";
 import { findByName, loadGraph, moreOf, publish, triggersOf, type ActionItem, type Bubble, type Graph, type MessageData, type Node, type QuickReply, type Rule, type Variant } from "./graph";
@@ -598,7 +598,8 @@ export async function handleInboundFlow(env: Env, token: string, ev: MetaEvent, 
         .filter(({ c }) => c.source === s && (s !== "story" || !c.media_id || c.media_id === sig?.storyId))
         .sort((a, b) => Number(!a.c.media_id) - Number(!b.c.media_id)),
     )
-    .find(({ c }) => c.source === "mention" || matches(c.keyword, text));
+    // A keyword FewChat added itself only answers a DM that is just the word: "video" in a sentence isn't a request.
+    .find(({ c }) => c.source === "mention" || (c.auto ? isJust(c.keyword, text) : matches(c.keyword, text)));
   if (found) return startFlow(env, token, found.t.id, ev.lead_id, now, text, found.c.id);
   if (!isNew) return false;
   const welcome = await env.DB.prepare(`SELECT id FROM triggers WHERE enabled = 1 AND deleted_at IS NULL AND source = 'welcome' ORDER BY id LIMIT 1`).first<{ id: number }>();

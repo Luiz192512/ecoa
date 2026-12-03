@@ -202,7 +202,10 @@ describe("a DM keyword trigger added while Instagram refuses the comment DMs", (
 
     // Someone who only read the reply under another comment DMs the word.
     await env.DB.prepare(`INSERT INTO leads (subscriber_id, created_at, last_inbound_at) VALUES ('reader', ?1, ?1)`).bind(T + 2 * MIN).run();
-    expect(await handleInboundFlow(env as any, "tok", { lead_id: "reader", text: "agent pls" } as any, undefined, false, T + 2 * MIN)).toBe(true);
+    // The word inside a sentence isn't asking for it: an added keyword only answers a DM that is just the word.
+    expect(await handleInboundFlow(env as any, "tok", { lead_id: "reader", text: "bro my agent keeps breaking" } as any, undefined, false, T + 2 * MIN)).toBe(false);
+    expect(await env.DB.prepare(`SELECT via FROM flow_starts WHERE subscriber_id = 'reader'`).first()).toBeNull();
+    expect(await handleInboundFlow(env as any, "tok", { lead_id: "reader", text: "Agent. 🙏" } as any, undefined, false, T + 2 * MIN)).toBe(true);
     expect((await env.DB.prepare(`SELECT via FROM flow_starts WHERE subscriber_id = 'reader'`).first<{ via: string }>())?.via).toBe("auto");
 
     failNext = REFUSED;
