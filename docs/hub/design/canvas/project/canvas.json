@@ -1,0 +1,105 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-07T22:37:28.140Z"
+  },
+  "title": "Ecoa: design final (Console)",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 3414,
+      "title": "Design system (tokens claro e escuro, componentes)"
+    },
+    "Inicio.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1302,
+      "title": "Início",
+      "expand": "fill"
+    },
+    "Composer.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1408,
+      "title": "Criar post",
+      "expand": "fill"
+    },
+    "Calendario.dc.html": {
+      "x": 0,
+      "y": 3534,
+      "w": 1440,
+      "h": 1172,
+      "title": "Calendário (mês, arrastar para reagendar)",
+      "expand": "fill"
+    },
+    "Analytics.dc.html": {
+      "x": 1520,
+      "y": 3534,
+      "w": 1440,
+      "h": 1297,
+      "title": "Analytics",
+      "expand": "fill"
+    },
+    "Contas.dc.html": {
+      "x": 3040,
+      "y": 3534,
+      "w": 1440,
+      "h": 1324,
+      "title": "Contas",
+      "expand": "fill"
+    },
+    "CaixaDeEntrada.dc.html": {
+      "x": 0,
+      "y": 4978,
+      "w": 1440,
+      "h": 900,
+      "title": "Caixa de entrada (FewChat)",
+      "expand": "fill"
+    },
+    "Automacoes.dc.html": {
+      "x": 1520,
+      "y": 4978,
+      "w": 1440,
+      "h": 980,
+      "title": "Automações (FewChat)",
+      "expand": "fill"
+    },
+    "Estados.dc.html": {
+      "x": 3040,
+      "y": 4978,
+      "w": 1440,
+      "h": 2145,
+      "title": "Estados: vazio, carregando, erro, limitado"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Inicio.dc.html",
+    "Composer.dc.html",
+    "Calendario.dc.html",
+    "Analytics.dc.html",
+    "Contas.dc.html",
+    "CaixaDeEntrada.dc.html",
+    "Automacoes.dc.html",
+    "Estados.dc.html"
+  ],
+  "notes": {
+    "title": {
+      "x": 0,
+      "y": -300,
+      "text": "Ecoa: design final",
+      "kind": "title1",
+      "maxW": 4480
+    }
+  },
+  "designSystems": []
+}
