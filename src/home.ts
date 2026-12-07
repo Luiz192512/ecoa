@@ -18,11 +18,11 @@ const SCOPE = `(?2 = 'admin' OR l.test = 1) AND l.members IS NULL`; // group cha
 const NOT_TAP = `m.text NOT LIKE '[tapped]%'`; // a button tap lands as a lead message; it isn't one
 const SOURCE: Record<string, string> = { comment: "Comment keyword", dm: "DM keyword", story: "Story reply", mention: "Story mention", welcome: "Welcome message", none: "Started by another automation" };
 
-interface Inbound {
+export interface Inbound {
   msgs: number;
   people: number;
 }
-interface Reach {
+export interface Reach {
   people: number; // got at least one automation DM
   opened: number; // a read receipt covered it (only people who share receipts: a floor)
   tapped: number; // tapped any button or quick reply, link buttons included
@@ -64,41 +64,47 @@ function delta(cur: number | null, prev: number | null | undefined, kind: "count
   return `<small class="${d > 0 ? "up" : "down"}">${icon(d > 0 ? "up" : "down", 12, 2.4)}${d > 0 ? "+" : ""}${d}${kind === "pts" ? " pts" : "%"}</small>`;
 }
 
+const first1 = async <T>(D: D1Database, sql: string, ...binds: unknown[]) => (await D.prepare(sql).bind(...binds).first<T>()) as T;
+
+// The range's tile numbers, [from, to). Exported for the Hub (src/hub/engine.ts dmMetrics).
+export const inbound = (D: D1Database, who: Role, from: number, to: number) =>
+  first1<Inbound>(
+    D,
+    `SELECT COUNT(*) AS msgs, COUNT(DISTINCT m.subscriber_id) AS people FROM messages m JOIN leads l ON l.subscriber_id = m.subscriber_id
+     WHERE m.role = 'lead' AND m.created_at >= ?1 AND m.created_at < ?3 AND ${NOT_TAP} AND ${SCOPE}`,
+    from,
+    who,
+    to,
+  );
+export const fresh = async (D: D1Database, who: Role, from: number, to: number) =>
+  (await first1<{ n: number }>(D, `SELECT COUNT(*) AS n FROM leads l WHERE l.created_at >= ?1 AND l.created_at < ?3 AND ${SCOPE}`, from, who, to)).n;
+export const reach = (D: D1Database, who: Role, from: number, to: number) =>
+  first1<Reach>(
+    D,
+    `SELECT COUNT(DISTINCT s.subscriber_id) AS people,
+       COUNT(DISTINCT CASE WHEN s.seen_at IS NOT NULL THEN s.subscriber_id END) AS opened,
+       COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM flow_taps t WHERE t.send_id = s.id) THEN s.subscriber_id END) AS tapped,
+       COUNT(DISTINCT CASE WHEN s.url IS NOT NULL OR (s.urls IS NOT NULL AND s.urls NOT IN ('', '{}')) THEN s.subscriber_id END) AS hadLink,
+       COUNT(DISTINCT CASE WHEN s.clicked_at IS NOT NULL OR EXISTS (SELECT 1 FROM flow_taps t WHERE t.send_id = s.id
+         AND (t.port = 'url' OR json_extract(s.urls, '$."' || t.port || '"') IS NOT NULL)) THEN s.subscriber_id END) AS linked,
+       COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM messages m WHERE m.subscriber_id = s.subscriber_id AND m.role = 'lead'
+         AND m.created_at > s.created_at AND ${NOT_TAP}) THEN s.subscriber_id END) AS replied
+     FROM flow_sends s JOIN leads l ON l.subscriber_id = s.subscriber_id
+     WHERE s.status = 'sent' AND s.trigger_id > 0 AND s.created_at >= ?1 AND s.created_at < ?3 AND ${SCOPE}`,
+    from,
+    who,
+    to,
+  );
+
 export async function homePage(env: Env, who: Role, range: Range, now: number, tzMin = 0): Promise<Response> {
   const D = env.DB;
   const w = homeWindow(range, now, tzMin);
   const one = async <T>(sql: string, ...binds: unknown[]) => (await D.prepare(sql).bind(...binds).first<T>()) as T;
 
-  const inbound = (from: number, to: number) =>
-    one<Inbound>(
-      `SELECT COUNT(*) AS msgs, COUNT(DISTINCT m.subscriber_id) AS people FROM messages m JOIN leads l ON l.subscriber_id = m.subscriber_id
-       WHERE m.role = 'lead' AND m.created_at >= ?1 AND m.created_at < ?3 AND ${NOT_TAP} AND ${SCOPE}`,
-      from,
-      who,
-      to,
-    );
-  const fresh = async (from: number, to: number) =>
-    (await one<{ n: number }>(`SELECT COUNT(*) AS n FROM leads l WHERE l.created_at >= ?1 AND l.created_at < ?3 AND ${SCOPE}`, from, who, to)).n;
-  const reach = (from: number, to: number) =>
-    one<Reach>(
-      `SELECT COUNT(DISTINCT s.subscriber_id) AS people,
-         COUNT(DISTINCT CASE WHEN s.seen_at IS NOT NULL THEN s.subscriber_id END) AS opened,
-         COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM flow_taps t WHERE t.send_id = s.id) THEN s.subscriber_id END) AS tapped,
-         COUNT(DISTINCT CASE WHEN s.url IS NOT NULL OR (s.urls IS NOT NULL AND s.urls NOT IN ('', '{}')) THEN s.subscriber_id END) AS hadLink,
-         COUNT(DISTINCT CASE WHEN s.clicked_at IS NOT NULL OR EXISTS (SELECT 1 FROM flow_taps t WHERE t.send_id = s.id
-           AND (t.port = 'url' OR json_extract(s.urls, '$."' || t.port || '"') IS NOT NULL)) THEN s.subscriber_id END) AS linked,
-         COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM messages m WHERE m.subscriber_id = s.subscriber_id AND m.role = 'lead'
-           AND m.created_at > s.created_at AND ${NOT_TAP}) THEN s.subscriber_id END) AS replied
-       FROM flow_sends s JOIN leads l ON l.subscriber_id = s.subscriber_id
-       WHERE s.status = 'sent' AND s.trigger_id > 0 AND s.created_at >= ?1 AND s.created_at < ?3 AND ${SCOPE}`,
-      from,
-      who,
-      to,
-    );
-
   const end = now + 1;
-  const [inNow, newNow, reachNow] = [await inbound(w.since, end), await fresh(w.since, end), await reach(w.since, end)];
-  const [inPrev, newPrev, reachPrev] = w.prev === null ? [null, null, null] : [await inbound(w.prev, w.since), await fresh(w.prev, w.since), await reach(w.prev, w.since)];
+  const [inNow, newNow, reachNow] = [await inbound(D, who, w.since, end), await fresh(D, who, w.since, end), await reach(D, who, w.since, end)];
+  const [inPrev, newPrev, reachPrev] =
+    w.prev === null ? [null, null, null] : [await inbound(D, who, w.prev, w.since), await fresh(D, who, w.prev, w.since), await reach(D, who, w.prev, w.since)];
 
   // Messages per local day, both directions.
   const { results: daily } = await D.prepare(
