@@ -112,8 +112,12 @@ export interface HubEnv extends Env {
   HUB_TOKEN_KEY?: string; // base64 of 32 random bytes: seals social tokens (src/hub/crypto.ts)
   MEDIA?: R2Bucket; // Phase 3
   PUBLISH_QUEUE?: Queue<PublishJob>; // Phase 3
-  META_HUB_APP_ID?: string; // Phase 2: app used to connect Pages and extra Instagram accounts
-  META_HUB_APP_SECRET?: string;
+  // Meta: the same app as FewChat (META_IG_APP_ID / META_APP_SECRET), with its own Facebook Login for Business
+  // configuration that asks for the publishing and insights permissions.
+  META_HUB_LOGIN_CONFIG_ID?: string;
+  // Instagram API with Instagram Login (the Instagram product of the same Meta app): Instagram accounts without a Page.
+  INSTAGRAM_APP_ID?: string;
+  INSTAGRAM_APP_SECRET?: string;
   LINKEDIN_CLIENT_ID?: string;
   LINKEDIN_CLIENT_SECRET?: string;
 }
