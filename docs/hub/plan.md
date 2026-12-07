@@ -1,8 +1,8 @@
-# Hub Implementation Plan
+# Ecoa Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task by task. Detailed step lists (failing test, run, implement, run, commit) are written per phase at the start of that phase, after the owner's decisions below; this document fixes the architecture, contracts, task board and file ownership.
 
-**Goal:** Turn FewChat (single-account Instagram DM automation) into Hub: one self-hosted console that publishes to Instagram, Facebook Pages and a LinkedIn personal profile, shows analytics for every account, and keeps FewChat's DM automation on one Instagram account.
+**Goal:** Turn FewChat (single-account Instagram DM automation) into Ecoa: one self-hosted console that publishes to Instagram, Facebook Pages and a LinkedIn personal profile, shows analytics for every account, and keeps FewChat's DM automation on one Instagram account.
 
 **Architecture:** Cloudflare Workers + D1 + R2 + Queues + Cron, server-rendered HTML from TypeScript (no frontend framework), same as FewChat. New features live in new modules under `src/hub/` behind a `NetworkAdapter` seam; FewChat files are edited only where account scoping requires it, to keep `git merge upstream/main` practical.
 

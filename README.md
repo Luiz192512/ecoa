@@ -1,3 +1,11 @@
+# Ecoa
+
+**Publish to every network and answer every DM from one place.** Ecoa schedules and publishes posts to Instagram, Facebook Pages and LinkedIn, shows the analytics of every account in one dashboard, and keeps comment-to-DM and story automations on your Instagram account. It is self-hosted on your own Cloudflare account and uses only the networks' official APIs.
+
+Developed by **Enz Softwares**. Ecoa is built on [FewChat](https://github.com/jasonc00person/fewchat) by Jason Cooperson (MIT); the DM automation below is FewChat's, and its documentation follows as it was. Ecoa is a work in progress: see [docs/hub/plan.md](docs/hub/plan.md).
+
+---
+
 # 📫 FewChat
 
 **Instagram DM automation you own.** Someone comments a keyword on your reel, and they get your DM with the link, in about a second. Story replies, DM keywords, a visual flow builder, a live inbox and your numbers are all included.
