@@ -105,6 +105,19 @@ describe("linkedin.exchange", () => {
     expect(String(err2)).toMatch(/userinfo failed: HTTP 401/);
     expect(String(err2)).not.toContain(ACCESS);
   });
+
+  it("fails with a clean message when a 200 carries an HTML body", async () => {
+    const html = new Response(`<html><body>proxy page ${ACCESS}</body></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    mockFetch(() => html.clone());
+    const err = await linkedin.exchange(env, "the-code", REDIRECT).catch((e: Error) => e);
+    expect(String(err)).toBe("Error: LinkedIn token response has no access_token");
+    mockFetch((url) => (url.includes("accessToken") ? json({ access_token: ACCESS, expires_in: 10 }) : html.clone()));
+    const err2 = await linkedin.exchange(env, "the-code", REDIRECT).catch((e: Error) => e);
+    expect(String(err2)).toBe("Error: LinkedIn userinfo has no sub");
+    mockFetch(() => html.clone());
+    const err3 = await linkedin.refresh(env, { access: ACCESS, refresh: REFRESH, expiresAt: null }).catch((e: Error) => e);
+    expect(String(err3)).toBe("Error: LinkedIn token response has no access_token");
+  });
 });
 
 describe("linkedin.refresh", () => {

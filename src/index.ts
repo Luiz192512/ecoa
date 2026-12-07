@@ -351,6 +351,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     }
 
     if (pathname.startsWith("/admin")) {
+      // CSRF: a browser marks a POST from another site; a missing header (older browsers, scripts) is let through.
+      if (req.method === "POST" && req.headers.get("Sec-Fetch-Site") === "cross-site") return new Response("cross-site request refused", { status: 403 });
       const who = await role(req, env);
       // No credentials at all: the Instagram login page. Wrong password, or the "use the password" link: basic auth.
       if (!who && req.method === "GET" && !req.headers.get("Authorization") && pathname !== "/admin/password") {

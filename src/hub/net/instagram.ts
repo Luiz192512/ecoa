@@ -27,12 +27,11 @@ function app(env: HubEnv): { id: string; secret: string } {
 
 type MetaError = { error?: { message?: string; code?: number } | string; error_message?: string; code?: number };
 
-// Error text from Meta, with every value we sent (code, tokens, secret) blanked: tokens never reach an Error or a log.
-function fail(step: string, status: number, body: MetaError, ...hide: string[]): Error {
-  let msg = (typeof body.error === "object" ? body.error.message : body.error_message ?? body.error) ?? "";
-  for (const h of hide) if (h) msg = msg.split(h).join("[hidden]");
+// Step, status and Meta's numeric code only: Meta's message text can echo request values (code, tokens, secret),
+// so it never reaches an Error or a log.
+function fail(step: string, status: number, body: MetaError): Error {
   const code = typeof body.error === "object" ? body.error.code : body.code;
-  return new Error(`instagram ${step}: HTTP ${status}${code ? ` code ${code}` : ""}${msg ? `: ${msg}` : ""}`);
+  return new Error(`instagram ${step}: HTTP ${status}${typeof code === "number" ? ` code ${code}` : ""}`);
 }
 
 const json = async <T>(r: Response): Promise<T> => (await r.json().catch(() => ({}))) as T;
@@ -56,20 +55,20 @@ export const instagram: NetworkAdapter = {
     type Short = { access_token?: string; user_id?: string | number; permissions?: string | string[] };
     const b1 = await json<Short & { data?: Short[] } & MetaError>(r1);
     const short = b1.data?.[0] ?? b1;
-    if (!r1.ok || !short.access_token) throw fail("code exchange", r1.status, b1, code, secret);
+    if (!r1.ok || !short.access_token) throw fail("code exchange", r1.status, b1);
     const granted = Array.isArray(short.permissions) ? short.permissions : short.permissions?.split(",").filter(Boolean);
 
     // 2. short-lived -> long-lived (60 days). Server-side only: it carries the app secret.
     const r2 = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: secret, access_token: short.access_token })}`);
     const long = await json<{ access_token?: string; expires_in?: number } & MetaError>(r2);
-    if (!r2.ok || !long.access_token) throw fail("long-lived token", r2.status, long, short.access_token, secret);
+    if (!r2.ok || !long.access_token) throw fail("long-lived token", r2.status, long);
     const now = Date.now();
     const tokens: TokenSet = { access: long.access_token, expiresAt: expiry(now, long.expires_in), extra: { issuedAt: String(now) } };
 
     // 3. The account: user_id is the professional account id (the one webhooks and settings.ig_account_id use).
     const r3 = await fetch(`${IG_GRAPH}/me?fields=user_id,username,profile_picture_url`, { headers: { Authorization: `Bearer ${tokens.access}` } });
     const me = await json<{ user_id?: string | number; username?: string; profile_picture_url?: string } & MetaError>(r3);
-    if (!r3.ok || !me.user_id) throw fail("profile", r3.status, me, tokens.access);
+    if (!r3.ok || !me.user_id) throw fail("profile", r3.status, me);
     const account: AccountDraft = {
       network: "instagram",
       externalId: String(me.user_id),
@@ -92,7 +91,7 @@ export const instagram: NetworkAdapter = {
     const b = await json<{ access_token?: string; expires_in?: number } & MetaError>(r);
     if (r.ok && b.access_token) return { ...tokens, access: b.access_token, expiresAt: expiry(now, b.expires_in), extra: { ...tokens.extra, issuedAt: String(now) } };
     if ((typeof b.error === "object" ? b.error.code : b.code) === 190) return null; // invalid or expired token: owner reconnects
-    throw fail("refresh", r.status, b, tokens.access);
+    throw fail("refresh", r.status, b);
   },
 
   // Instagram Login has no token revoke endpoint: the owner removes the app in Instagram settings. Dropping the
