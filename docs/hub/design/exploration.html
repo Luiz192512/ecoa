@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ecoa: exploração de direções para Início e Criar post</title>
+<meta name="claude:search" content="Protótipo interativo com três direções de design para o Ecoa, um painel para publicar em várias redes sociais e acompanhar métricas e DMs. Um seletor no topo troca entre as direções Console, Editorial e Agenda, cada uma com as telas Início e Criar post, em tema claro e escuro. Parecido com painéis de gestão de redes sociais.">
 <style>
 /* ===== Picker: copied verbatim from emil:prototype PICKER.md (harness chrome, not part of the design) ===== */
 .proto-picker {
@@ -897,9 +898,8 @@ function setActive(i) {
     else el.removeAttribute('aria-current');
   });
   moveHighlight();
-  const url = new URL(location);
-  url.searchParams.set('v', i + 1);
-  history.replaceState(null, '', url);
+  // The artifact viewer's sandbox can refuse history changes; switching must still work.
+  try { const url = new URL(location); url.searchParams.set('v', i + 1); history.replaceState(null, '', url); } catch {}
   mount(i);
 }
 
