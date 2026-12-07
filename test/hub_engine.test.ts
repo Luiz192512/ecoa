@@ -128,3 +128,17 @@ describe("hub engine: bindAutomation", () => {
     expect((await get(D, 2))!.media_id).toBe("1789");
   });
 });
+
+describe("hub engine: bindAutomation only binds what lockNextPost would", () => {
+  it("refuses an automation that is OFF or not a comment trigger", async () => {
+    const D = makeD1();
+    await D.batch([
+      D.prepare(`INSERT INTO triggers (id, source, keyword, dm, enabled, created_at, media_id) VALUES (7, 'comment', 'GUIDE', 'here', 0, 1, 'next')`),
+      D.prepare(`INSERT INTO triggers (id, source, keyword, dm, enabled, created_at, media_id) VALUES (8, 'dm', 'GUIDE', 'here', 1, 1, 'next')`),
+    ]);
+    await expect(bindAutomation(D, 7, "1789")).rejects.toThrow(/not a live comment automation/);
+    await expect(bindAutomation(D, 8, "1789")).rejects.toThrow(/not a live comment automation/);
+    const { results } = await D.prepare(`SELECT media_id FROM triggers WHERE id IN (7, 8)`).all<{ media_id: string }>();
+    expect(results.map((r) => r.media_id)).toEqual(["next", "next"]);
+  });
+});

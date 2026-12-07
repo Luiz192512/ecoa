@@ -36,6 +36,8 @@ export async function listWorkspaces(db: D1Database): Promise<Workspace[]> {
 }
 
 export async function saveWorkspace(db: D1Database, w: { id?: string; name: string; color: string }, now: number): Promise<string> {
+  // The color lands in a style attribute: only #rrggbb may ever be stored.
+  if (!/^#[0-9a-f]{6}$/i.test(w.color)) throw new Error("saveWorkspace: color must be #rrggbb");
   const id = w.id ?? crypto.randomUUID();
   await db
     .prepare("INSERT INTO hub_workspaces (id, name, color, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color")
@@ -95,16 +97,23 @@ export async function loadTokens(db: D1Database, id: string, key: CryptoKey | nu
 }
 
 // Makes sure FewChat's connected Instagram account is listed as the DM account, in the default workspace.
-// Idempotent; cheap enough to call on every /hub request. name falls back to the handle.
+// Idempotent: one read when nothing changed, writes only when the connected account or its handle did. If the owner
+// reconnects with another Instagram account, the old row stops being the DM account, so it can never be handed the new
+// account's token by loadTokens.
 export async function ensureDmAccount(db: D1Database, handle: string, now: number): Promise<void> {
   const id = await getSetting(db, "ig_account_id");
   if (!id) return;
-  await db
-    .prepare(
-      `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, status, dm_engine, created_at, updated_at)
-       VALUES (?, 'default', 'instagram', ?, ?, 'ok', 1, ?, ?)
-       ON CONFLICT(network, external_id) DO UPDATE SET dm_engine = 1`,
-    )
-    .bind(crypto.randomUUID(), id, handle ? `@${handle}` : "Instagram", now, now)
-    .run();
+  const name = handle ? `@${handle}` : "Instagram";
+  const { results } = await db.prepare("SELECT external_id, name FROM hub_accounts WHERE dm_engine = 1").all<{ external_id: string; name: string }>();
+  if (results.length === 1 && results[0].external_id === id && results[0].name === name) return;
+  await db.batch([
+    db.prepare("UPDATE hub_accounts SET dm_engine = 0, updated_at = ? WHERE dm_engine = 1 AND NOT (network = 'instagram' AND external_id = ?)").bind(now, id),
+    db
+      .prepare(
+        `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, status, dm_engine, created_at, updated_at)
+         VALUES (?, 'default', 'instagram', ?, ?, 'ok', 1, ?, ?)
+         ON CONFLICT(network, external_id) DO UPDATE SET dm_engine = 1, name = excluded.name, updated_at = excluded.updated_at`,
+      )
+      .bind(crypto.randomUUID(), id, name, now, now),
+  ]);
 }
