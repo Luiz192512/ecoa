@@ -26,6 +26,7 @@ import { refreshCommunity } from "./community";
 import { learnFromHandoffs } from "./learn";
 import { runSendJobs, tick, type Env, type SendJob } from "./setter";
 import { ping } from "./live";
+import { hubRoute } from "./hub/routes";
 
 export { LiveHub } from "./live";
 
@@ -361,6 +362,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       if (pathname.startsWith("/admin/media/")) return mediaRoute(env.DB, req, pathname, who === "review");
       if (pathname === "/admin/live/ws") return env.LIVE ? env.LIVE.get(env.LIVE.idFromName("inbox")).fetch(req) : new Response("live updates off", { status: 501 });
       const e = await withSettings(env);
+      const hub = await hubRoute(e, req, pathname, who);
+      if (hub) return hub;
       if (pathname.startsWith("/admin/flows")) return req.method === "POST" ? flowsAdminPost(e, req, pathname, who) : flowsPage(e, req, pathname, who);
       if (pathname.startsWith("/admin/automations/") && req.method === "POST") return flowsAdminPost(e, req, pathname, who);
       const own = await consoleRoute(e, req, pathname, who);

@@ -1,0 +1,110 @@
+// Repository for hub_workspaces and hub_accounts (migrations/hub_1_accounts.sql).
+import { getSetting } from "../db";
+import { open, seal } from "./crypto";
+import type { AccountDraft, AccountStatus, Network, SocialAccount, TokenSet, Workspace } from "./types";
+
+interface AccountRow {
+  id: string;
+  workspace_id: string;
+  network: Network;
+  external_id: string;
+  name: string;
+  avatar_url: string | null;
+  status: AccountStatus;
+  scopes: string;
+  token_sealed: string | null;
+  token_expires_at: number | null;
+  dm_engine: number;
+}
+
+const toAccount = (r: AccountRow): SocialAccount => ({
+  id: r.id,
+  workspaceId: r.workspace_id,
+  network: r.network,
+  externalId: r.external_id,
+  name: r.name,
+  avatarUrl: r.avatar_url,
+  status: r.status,
+  scopes: JSON.parse(r.scopes || "[]"),
+  tokenExpiresAt: r.token_expires_at,
+  dmEngine: r.dm_engine === 1,
+});
+
+export async function listWorkspaces(db: D1Database): Promise<Workspace[]> {
+  const { results } = await db.prepare("SELECT id, name, color, created_at FROM hub_workspaces ORDER BY created_at, name").all<{ id: string; name: string; color: string; created_at: number }>();
+  return results.map((r) => ({ id: r.id, name: r.name, color: r.color, createdAt: r.created_at }));
+}
+
+export async function saveWorkspace(db: D1Database, w: { id?: string; name: string; color: string }, now: number): Promise<string> {
+  const id = w.id ?? crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO hub_workspaces (id, name, color, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color")
+    .bind(id, w.name, w.color, now)
+    .run();
+  return id;
+}
+
+export async function listAccounts(db: D1Database, workspaceId?: string): Promise<SocialAccount[]> {
+  const q = workspaceId
+    ? db.prepare("SELECT * FROM hub_accounts WHERE workspace_id = ? ORDER BY network, name").bind(workspaceId)
+    : db.prepare("SELECT * FROM hub_accounts ORDER BY workspace_id, network, name");
+  return (await q.all<AccountRow>()).results.map(toAccount);
+}
+
+export async function getAccount(db: D1Database, id: string): Promise<SocialAccount | null> {
+  const r = await db.prepare("SELECT * FROM hub_accounts WHERE id = ?").bind(id).first<AccountRow>();
+  return r ? toAccount(r) : null;
+}
+
+// Insert or update by (network, external_id); keeps the existing id and workspace on reconnect. Returns the id.
+export async function saveAccount(db: D1Database, workspaceId: string, a: AccountDraft, tokens: TokenSet, key: CryptoKey, now: number): Promise<string> {
+  const sealed = await seal(JSON.stringify(tokens), key);
+  const row = await db
+    .prepare(
+      `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, avatar_url, status, scopes, token_sealed, token_expires_at, dm_engine, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, 0, ?, ?)
+       ON CONFLICT(network, external_id) DO UPDATE SET name = excluded.name, avatar_url = excluded.avatar_url, status = 'ok',
+         scopes = excluded.scopes, token_sealed = excluded.token_sealed, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at
+       RETURNING id`,
+    )
+    .bind(crypto.randomUUID(), workspaceId, a.network, a.externalId, a.name, a.avatarUrl, JSON.stringify(a.scopes), sealed, tokens.expiresAt, now, now)
+    .first<{ id: string }>();
+  return row!.id;
+}
+
+export async function setStatus(db: D1Database, id: string, status: AccountStatus, now: number): Promise<void> {
+  await db.prepare("UPDATE hub_accounts SET status = ?, updated_at = ? WHERE id = ?").bind(status, now, id).run();
+}
+
+export async function moveAccount(db: D1Database, id: string, workspaceId: string, now: number): Promise<void> {
+  await db.prepare("UPDATE hub_accounts SET workspace_id = ?, updated_at = ? WHERE id = ?").bind(workspaceId, now, id).run();
+}
+
+// The DM account's token is FewChat's own (settings), never a sealed copy that could go stale after FewChat refreshes it.
+export async function loadTokens(db: D1Database, id: string, key: CryptoKey | null): Promise<TokenSet | null> {
+  const r = await db.prepare("SELECT dm_engine, token_sealed, token_expires_at FROM hub_accounts WHERE id = ?").bind(id).first<{ dm_engine: number; token_sealed: string | null; token_expires_at: number | null }>();
+  if (!r) return null;
+  if (r.dm_engine === 1) {
+    const access = await getSetting(db, "ig_token");
+    if (!access) return null;
+    const [pageId, pageToken] = [await getSetting(db, "page_id"), await getSetting(db, "page_token")];
+    return { access, expiresAt: null, extra: pageId && pageToken ? { pageId, pageToken } : undefined };
+  }
+  if (!r.token_sealed || !key) return null;
+  return JSON.parse(await open(r.token_sealed, key)) as TokenSet;
+}
+
+// Makes sure FewChat's connected Instagram account is listed as the DM account, in the default workspace.
+// Idempotent; cheap enough to call on every /hub request. name falls back to the handle.
+export async function ensureDmAccount(db: D1Database, handle: string, now: number): Promise<void> {
+  const id = await getSetting(db, "ig_account_id");
+  if (!id) return;
+  await db
+    .prepare(
+      `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, status, dm_engine, created_at, updated_at)
+       VALUES (?, 'default', 'instagram', ?, ?, 'ok', 1, ?, ?)
+       ON CONFLICT(network, external_id) DO UPDATE SET dm_engine = 1`,
+    )
+    .bind(crypto.randomUUID(), id, handle ? `@${handle}` : "Instagram", now, now)
+    .run();
+}
