@@ -19,3 +19,6 @@ node_modules/
 .wrangler/
 .backfill/
 .DS_Store
+
+# Claude Code agent worktrees
+/.claude/
