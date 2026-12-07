@@ -27,6 +27,7 @@ import { learnFromHandoffs } from "./learn";
 import { runSendJobs, tick, type Env, type SendJob } from "./setter";
 import { ping } from "./live";
 import { hubRoute } from "./hub/routes";
+import { refreshTokensHourly } from "./hub/refresh";
 
 export { LiveHub } from "./live";
 
@@ -408,6 +409,7 @@ export default {
           cronStep(e, "next post", Date.now(), async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token"), Date.now())), // a Next Post or Reel trigger finds its post
           cronStep(e, "page", Date.now(), () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
           cronStep(e, "message keys", Date.now(), () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
+          cronStep(e, "hub refresh", Date.now(), () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
           cronStep(e, "health", Date.now(), () => checkHealth(e, Date.now())),
         ]),
       ),
