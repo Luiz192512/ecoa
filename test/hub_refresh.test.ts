@@ -3,7 +3,7 @@ import { makeD1 } from "./d1shim";
 import { ensureDmAccount, getAccount, loadTokens, saveAccount } from "../src/hub/accounts";
 import { importKey, open } from "../src/hub/crypto";
 import { adapters } from "../src/hub/net";
-import { refreshTokens, refreshTokensHourly } from "../src/hub/refresh";
+import { refreshTokens, refreshTokensHourly, storeTokens } from "../src/hub/refresh";
 import type { HubEnv, Network, NetworkAdapter, TokenSet } from "../src/hub/types";
 import { getSetting, setSetting } from "../src/db";
 
@@ -43,7 +43,7 @@ const row = (env: HubEnv, id: string) => env.DB.prepare("SELECT token_sealed, to
 const errors = (env: HubEnv) => env.DB.prepare("SELECT kind, ref, detail FROM errors").all<{ kind: string; ref: string; detail: string }>().then((r) => r.results);
 
 describe("refreshTokens", () => {
-  it("stores a new token bound to the same account and marks it ok", async () => {
+  it("stores a new token bound to the same account and keeps a limited status", async () => {
     const env = makeEnv();
     const id = await add(env, "linkedin", "marina", NOW + 2 * DAY);
     await env.DB.prepare("UPDATE hub_accounts SET status = 'limited' WHERE id = ?").bind(id).run();
@@ -52,7 +52,7 @@ describe("refreshTokens", () => {
     expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 1, reconnect: 0, failed: 0 });
     expect(spy).toHaveBeenCalledTimes(1);
     const r = (await row(env, id))!;
-    expect(r).toMatchObject({ token_expires_at: NOW + 60 * DAY, status: "ok", updated_at: NOW });
+    expect(r).toMatchObject({ token_expires_at: NOW + 60 * DAY, status: "limited", updated_at: NOW });
     const key = await importKey(SECRET);
     expect(JSON.parse(await open(r.token_sealed, key, id))).toEqual(fresh);
     expect(await loadTokens(env.DB, id, key)).toEqual(fresh);
@@ -65,7 +65,7 @@ describe("refreshTokens", () => {
     const before = await row(env, id);
     stub("instagram", async (_env, t) => t);
     expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 0, reconnect: 0, failed: 0 });
-    expect(await row(env, id)).toEqual(before);
+    expect(await row(env, id)).toEqual({ ...before, updated_at: NOW }); // only the attempt is recorded
   });
 
   it("skips tokens far from expiry, without expiry, or already waiting on a reconnect", async () => {
@@ -132,14 +132,62 @@ describe("refreshTokens", () => {
     expect((await env.DB.prepare("SELECT status FROM hub_accounts WHERE dm_engine = 1").first<{ status: string }>())!.status).toBe("ok");
   });
 
-  it("does nothing without HUB_TOKEN_KEY", async () => {
-    const env = makeEnv();
+  it("renews nothing without HUB_TOKEN_KEY, logs once per run and alerts once an hour", async () => {
+    const env = makeEnv({ ALERT_TOPIC: "topic" });
+    stubNtfy();
     const id = await add(env, "linkedin", "sem", NOW + DAY);
     delete env.HUB_TOKEN_KEY;
     const spy = stub("linkedin", async () => null);
     expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 0, reconnect: 0, failed: 0 });
+    expect(await refreshTokens(env, NOW + 1000)).toEqual({ refreshed: 0, reconnect: 0, failed: 0 });
     expect(spy).not.toHaveBeenCalled();
     expect((await getAccount(env.DB, id))!.status).toBe("ok");
+    expect(pushes).toEqual(["Ecoa: falta a chave HUB_TOKEN_KEY, os tokens não serão renovados"]);
+    const errs = await errors(env);
+    expect(errs).toHaveLength(2);
+    expect(errs[0]).toMatchObject({ kind: "hub-refresh", ref: null });
+    expect(errs[0].detail).toContain("HUB_TOKEN_KEY is not set");
+  });
+
+  it("stays quiet without HUB_TOKEN_KEY when no account has a token to renew", async () => {
+    const env = makeEnv({ ALERT_TOPIC: "topic", HUB_TOKEN_KEY: undefined });
+    stubNtfy();
+    await setSetting(env.DB, "ig_account_id", "999");
+    await ensureDmAccount(env.DB, "loja", 1);
+    expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 0, reconnect: 0, failed: 0 });
+    expect(pushes).toEqual([]);
+    expect(await errors(env)).toEqual([]);
+  });
+
+  it("marks reconnect right away when the sealed token can't be opened", async () => {
+    const env = makeEnv();
+    const id = await add(env, "linkedin", "trancada", NOW + DAY);
+    env.HUB_TOKEN_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7))); // another key
+    const spy = stub("linkedin", async () => null);
+    expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 0, reconnect: 1, failed: 0 });
+    expect(spy).not.toHaveBeenCalled();
+    expect((await getAccount(env.DB, id))!.status).toBe("reconnect");
+    const errs = await errors(env);
+    expect(errs).toHaveLength(1);
+    expect(errs[0].detail).toContain("sealed token could not be opened");
+    expect(JSON.stringify(errs)).not.toContain("tok-");
+  });
+
+  it("an account that keeps throwing doesn't starve the others across runs", async () => {
+    const env = makeEnv();
+    // 20 broken accounts expire first and fill a run; the healthy one is 21st by expiry.
+    for (let i = 0; i < 20; i++) await add(env, "facebook", `quebrada${i}`, NOW + DAY + i);
+    const ok = await add(env, "linkedin", "saudavel", NOW + 2 * DAY);
+    const broken = stub("facebook", async () => {
+      throw new Error("facebook 500 on refresh");
+    });
+    const healthy = stub("linkedin", async () => ({ access: "tok-novo", expiresAt: NOW + 60 * DAY }));
+    expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 0, reconnect: 0, failed: 20 });
+    expect(healthy).not.toHaveBeenCalled();
+    expect(await refreshTokens(env, NOW + 3_600_000)).toEqual({ refreshed: 1, reconnect: 0, failed: 19 });
+    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(broken).toHaveBeenCalledTimes(39);
+    expect((await getAccount(env.DB, ok))!.tokenExpiresAt).toBe(NOW + 60 * DAY);
   });
 
   it("handles at most 20 accounts per run, soonest expiry first", async () => {
@@ -154,6 +202,19 @@ describe("refreshTokens", () => {
     expect(seen).toEqual(Array.from({ length: 20 }, (_, i) => `tok-c${String(i).padStart(2, "0")}`));
     // The rest come in the next run.
     expect(await refreshTokens(env, NOW)).toEqual({ refreshed: 5, reconnect: 0, failed: 0 });
+  });
+});
+
+describe("storeTokens", () => {
+  it("sets ok from ok or reconnect, never over limited", async () => {
+    const env = makeEnv();
+    const key = await importKey(SECRET);
+    for (const [status, want] of [["ok", "ok"], ["reconnect", "ok"], ["limited", "limited"]]) {
+      const id = await add(env, "linkedin", `s-${status}`, NOW + DAY);
+      await env.DB.prepare("UPDATE hub_accounts SET status = ? WHERE id = ?").bind(status, id).run();
+      await storeTokens(env.DB, id, { access: "tok-z", expiresAt: NOW + 60 * DAY }, key, NOW);
+      expect((await getAccount(env.DB, id))!.status).toBe(want);
+    }
   });
 });
 

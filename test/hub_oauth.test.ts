@@ -64,7 +64,7 @@ describe("oauthStart", () => {
     const r = await start(env, "?workspace=default");
     expect(r.status).toBe(303);
     expect(loc(r).startsWith(`${ORIGIN}/admin/hub/accounts?erro=`)).toBe(true);
-    expect(erro(r)).toContain("não foi configurado");
+    expect(erro(r)).toBe("config");
     expect(r.headers.get("Set-Cookie")).toBeNull();
     expect((await env.DB.prepare("SELECT kind, ref FROM errors").first())).toEqual({ kind: "hub-oauth", ref: "linkedin" });
   });
@@ -83,7 +83,7 @@ describe("oauthCallback", () => {
       // A state for another network, even with the matching cookie.
       await callback(env, `code=${CODE}&state=facebook.default.abc`, "hub_oauth=facebook.default.abc"),
     ]) {
-      expect(erro(r)).toContain("A conexão expirou");
+      expect(erro(r)).toBe("expired");
       expect(r.headers.get("Set-Cookie")).toContain("Max-Age=0");
       expect(loc(r)).not.toContain(CODE);
     }
@@ -91,11 +91,25 @@ describe("oauthCallback", () => {
     expect(await count(env)).toBe(0);
   });
 
+  it("sends only error codes, never free text", async () => {
+    const env = makeEnv();
+    stubExchange(async () => ({ tokens: { access: "x", expiresAt: null }, accounts: [] }));
+    expect(loc(await callback(env, `state=${STATE}`, `hub_oauth=${STATE}`))).toBe(`${ORIGIN}/admin/hub/accounts?erro=nocode`);
+    expect(loc(await callback(env, `code=${CODE}&state=${STATE}`, `hub_oauth=${STATE}`))).toBe(`${ORIGIN}/admin/hub/accounts?erro=noaccounts`);
+    const saved = adapters.linkedin;
+    delete adapters.linkedin;
+    try {
+      expect(loc(await start(env, "?workspace=default"))).toBe(`${ORIGIN}/admin/hub/accounts?erro=network`);
+    } finally {
+      adapters.linkedin = saved;
+    }
+  });
+
   it("shows the network's cancel", async () => {
     const env = makeEnv();
     const spy = stubExchange(async () => ({ tokens: { access: "x", expiresAt: null }, accounts: [] }));
     const r = await callback(env, `error=user_cancelled_login&state=${STATE}`, `hub_oauth=${STATE}`);
-    expect(erro(r)).toBe("A conexão foi cancelada na rede.");
+    expect(erro(r)).toBe("cancelled");
     expect(r.headers.get("Set-Cookie")).toContain("Max-Age=0");
     expect(spy).not.toHaveBeenCalled();
   });
@@ -131,7 +145,7 @@ describe("oauthCallback", () => {
       throw new Error("linkedin token exchange 500");
     });
     const r = await callback(env, `code=${CODE}&state=${STATE}`, `hub_oauth=${STATE}`);
-    expect(erro(r)).toBe("Não deu para conectar agora. Tente de novo em alguns minutos.");
+    expect(erro(r)).toBe("failed");
     expect(loc(r)).not.toContain(CODE);
     expect(await r.text()).not.toContain(CODE);
     expect(r.headers.get("Set-Cookie")).toContain("Max-Age=0");
@@ -146,7 +160,7 @@ describe("oauthCallback", () => {
     const env = makeEnv({ HUB_TOKEN_KEY: undefined });
     const spy = stubExchange(async () => ({ tokens: { access: "x", expiresAt: null }, accounts: [] }));
     const r = await callback(env, `code=${CODE}&state=${STATE}`, `hub_oauth=${STATE}`);
-    expect(erro(r)).toBe("Não deu para conectar agora. Tente de novo em alguns minutos.");
+    expect(erro(r)).toBe("failed");
     expect(spy).not.toHaveBeenCalled();
     expect(await count(env)).toBe(0);
   });

@@ -82,13 +82,22 @@ describe("Contas page", () => {
     expect(out).not.toContain(">Conectar Instagram<");
   });
 
-  it("shows ?ok and an escaped ?erro", async () => {
+  it("shows ?ok and the fixed message for a known ?erro code", async () => {
     const env = makeEnv();
     expect(await html(env, "?ok=2")).toContain('<p class="msg ok" role="status">2 conta(s) conectada(s).</p>');
     expect(await html(env, "?ok=<b>")).not.toContain("conectada(s)");
-    const bad = await html(env, `?erro=${encodeURIComponent("<script>x</script> falhou")}`);
-    expect(bad).toContain('role="alert">&#60;script&#62;x&#60;/script&#62; falhou</p>');
-    expect(bad).not.toContain("<script>x");
+    expect(await html(env, "?erro=expired")).toContain('role="alert">A conexão expirou ou não veio daqui. Tente conectar de novo.</p>');
+    expect(await html(env, "?erro=network")).toContain('role="alert">Essa rede ainda não pode ser conectada.</p>');
+  });
+
+  it("never renders arbitrary ?erro text", async () => {
+    const env = makeEnv();
+    for (const text of ["Sua conta foi bloqueada, ligue para 0800", "<script>x</script> falhou", "toString", "__proto__"]) {
+      const out = await html(env, `?erro=${encodeURIComponent(text)}`);
+      expect(out).not.toContain('role="alert"');
+      expect(out).not.toContain("0800");
+      expect(out).not.toContain("<script>x");
+    }
   });
 
   it("is read-only for the review login", async () => {

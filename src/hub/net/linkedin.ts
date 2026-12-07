@@ -68,12 +68,12 @@ export const linkedin: NetworkAdapter = {
     const now = Date.now();
     const res = await tokenCall({ grant_type: "authorization_code", code, client_id: id, client_secret: secret, redirect_uri: redirect });
     if (!res.ok) throw await fail("token exchange", res);
-    const t = (await res.json()) as TokenResponse;
+    const t = (await res.json().catch(() => ({}))) as TokenResponse;
     const tokens = toTokens(t, now);
 
     const me = await fetch(USERINFO, { headers: { authorization: `Bearer ${tokens.access}` } });
     if (!me.ok) throw await fail("userinfo", me);
-    const u = (await me.json()) as { sub?: string; name?: string; picture?: string };
+    const u = (await me.json().catch(() => ({}))) as { sub?: string; name?: string; picture?: string };
     if (!u.sub) throw new Error("LinkedIn userinfo has no sub");
 
     // LinkedIn has returned `scope` both space- and comma-delimited; fall back to what was requested.
@@ -101,7 +101,7 @@ export const linkedin: NetworkAdapter = {
     const res = await tokenCall({ grant_type: "refresh_token", refresh_token: tokens.refresh, client_id: id, client_secret: secret });
     if (res.status >= 400 && res.status < 500) return null; // invalid, expired or revoked: reconnect
     if (!res.ok) throw await fail("token refresh", res);
-    return toTokens((await res.json()) as TokenResponse, now, tokens);
+    return toTokens((await res.json().catch(() => ({}))) as TokenResponse, now, tokens);
   },
 
   // No call on purpose: LinkedIn documents no token revocation endpoint (the authentication docs list only

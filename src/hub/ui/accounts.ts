@@ -5,6 +5,7 @@ import { icon } from "../../theme";
 import { getAccount, listAccounts, listWorkspaces, loadTokens, moveAccount } from "../accounts";
 import { importKey } from "../crypto";
 import { adapters } from "../net";
+import type { OauthError } from "../oauth";
 import type { AccountStatus, HubEnv, Network, SocialAccount, Workspace } from "../types";
 
 const PATH = "/admin/hub/accounts";
@@ -18,6 +19,16 @@ const START: Record<Network, Network> = { instagram: "facebook", facebook: "face
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const CHECK = '<path d="m5 12 5 5L20 7"/>';
 const TRIANGLE = '<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/>';
+// oauth.ts sends only these codes; anything else in ?erro (a crafted link) shows nothing.
+const ERRO: Record<OauthError, string> = {
+  expired: "A conexão expirou ou não veio daqui. Tente conectar de novo.",
+  cancelled: "A conexão foi cancelada na rede.",
+  nocode: "A rede não devolveu a autorização.",
+  noaccounts: "Nenhuma conta veio na autorização. Marque as contas quando a rede perguntar.",
+  config: "O app dessa rede ainda não foi configurado no Ecoa (veja o SETUP).",
+  failed: "Não deu para conectar agora. Tente de novo em alguns minutos.",
+  network: "Essa rede ainda não pode ser conectada.",
+};
 const STATUS: Record<AccountStatus, [string, string]> = { ok: ["OK", CHECK], reconnect: ["Reconectar", TRIANGLE], limited: ["Limitado pela rede", "info"] };
 
 // --warn is not in theme.ts yet (DESIGN.md): set here with the same light / dark rules, values from DESIGN.md.
@@ -110,9 +121,9 @@ export async function accountsPage(env: HubEnv, req: Request, who: Role): Promis
   const edit = who === "admin";
   const dm = accounts.find((a) => a.dmEngine);
   const ok = q.get("ok") ?? "";
-  const erro = q.get("erro");
+  const erro = Object.hasOwn(ERRO, q.get("erro") ?? "") ? ERRO[q.get("erro") as OauthError] : "";
   const notices =
-    (/^\d{1,4}$/.test(ok) ? `<p class="msg ok" role="status">${Number(ok)} conta(s) conectada(s).</p>` : "") + (erro ? `<p class="msg bad" role="alert">${esc(erro)}</p>` : "");
+    (/^\d{1,4}$/.test(ok) ? `<p class="msg ok" role="status">${Number(ok)} conta(s) conectada(s).</p>` : "") + (erro ? `<p class="msg bad" role="alert">${erro}</p>` : "");
   const cards = spaces
     .map((w) => {
       const mine = accounts.filter((a) => a.workspaceId === w.id);

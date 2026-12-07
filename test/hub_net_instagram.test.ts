@@ -88,6 +88,13 @@ describe("instagram.exchange", () => {
     expect((err as Error).message).toMatch(/long-lived token: HTTP 400 code 190/);
     for (const s of ["short-tok", "sekret-xyz", "the-code"]) expect((err as Error).message).not.toContain(s);
   });
+
+  it("keeps none of Meta's message text, even a token it did not get from us", async () => {
+    mockFetch(() => reply({ error_message: "Invalid code, session IGQWRPa1ZAtokenLikeValue123 expired", code: 400 }, 400));
+    const err = await instagram.exchange(env, "the-code", REDIRECT).catch((e: Error) => e);
+    expect((err as Error).message).toBe("instagram code exchange: HTTP 400 code 400");
+    expect((err as Error).message).not.toContain("IGQWRPa1ZAtokenLikeValue123");
+  });
 });
 
 describe("instagram.refresh", () => {

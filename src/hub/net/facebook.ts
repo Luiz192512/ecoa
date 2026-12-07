@@ -21,6 +21,13 @@ async function meta<T>(step: string, url: string, init?: RequestInit): Promise<T
   if (!r.ok || body.error) throw new Error(`meta ${step} failed: ${body.error?.code ? `code ${body.error.code}` : `http ${r.status}`}`);
   return body;
 }
+const graphOnly = (url: string): string | undefined => {
+  try {
+    return new URL(url).origin === "https://graph.facebook.com" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+};
 const bearer = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
 const expiry = (expiresIn: number | undefined, now: number) => (expiresIn ? now + expiresIn * 1000 : null);
 
@@ -72,7 +79,8 @@ export const facebook: NetworkAdapter = {
     for (let i = 0; next && i < 10; i++) {
       const res: { data?: Page[]; paging?: { next?: string } } = await meta("pages", next, bearer(tokens.access));
       pages.push(...(res.data ?? []));
-      next = res.paging?.next;
+      // The Authorization header goes with the next request: only ever to Meta's own Graph origin.
+      next = res.paging?.next && graphOnly(res.paging.next);
     }
 
     const accounts: AccountDraft[] = [];

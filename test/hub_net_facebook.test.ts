@@ -66,6 +66,32 @@ describe("facebook adapter", () => {
     expect((pagesCall.init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${LONG}`);
   });
 
+  it("follows paging.next only on graph.facebook.com, so the token never leaves to another origin", async () => {
+    let page = 0;
+    const calls = stub({
+      "/oauth/access_token": (u) => (u.searchParams.get("grant_type") === "fb_exchange_token" ? { access_token: LONG } : { access_token: SHORT }),
+      "/me/permissions": () => ({ data: [] }),
+      "/me/accounts": () =>
+        ++page === 1
+          ? { data: [{ id: "p1", access_token: "PT1" }], paging: { next: "https://graph.facebook.com/v26.0/me/accounts?after=a1" } }
+          : { data: [{ id: "p2", access_token: "PT2" }], paging: { next: "https://evil.example/v26.0/me/accounts?after=a2" } },
+    });
+    const { accounts } = await facebook.exchange(env, "c0de", REDIRECT);
+    expect(accounts.map((a) => a.externalId)).toEqual(["p1", "p2"]);
+    expect(calls.filter((c) => c.url.pathname.endsWith("/me/accounts"))).toHaveLength(2);
+    expect(calls.every((c) => c.url.origin === "https://graph.facebook.com")).toBe(true);
+
+    for (const next of ["not a url", "http://graph.facebook.com/v26.0/me/accounts"]) {
+      const more = stub({
+        "/oauth/access_token": () => ({ access_token: LONG }),
+        "/me/permissions": () => ({ data: [] }),
+        "/me/accounts": () => ({ data: [], paging: { next } }),
+      });
+      await facebook.exchange(env, "c0de", REDIRECT);
+      expect(more.filter((c) => c.url.pathname.endsWith("/me/accounts"))).toHaveLength(1);
+    }
+  });
+
   it("fails the exchange without leaking the code or tokens", async () => {
     stub({ "/oauth/access_token": () => ({ error: { message: `bad code c0de ${SHORT}`, code: 100 } }) });
     const err = await facebook.exchange(env, "c0de", REDIRECT).catch((e: Error) => e);
