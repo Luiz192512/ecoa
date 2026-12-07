@@ -8,24 +8,25 @@ const SECRET = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 describe("hub crypto", () => {
   it("round-trips and never stores the plain token", async () => {
     const key = await importKey(SECRET);
-    const sealed = await seal("EAAsecret-token", key);
+    const sealed = await seal("EAAsecret-token", key, "acc-1");
     expect(sealed.startsWith("v1.")).toBe(true);
     expect(sealed).not.toContain("EAAsecret");
-    expect(await open(sealed, key)).toBe("EAAsecret-token");
+    expect(await open(sealed, key, "acc-1")).toBe("EAAsecret-token");
   });
 
   it("uses a fresh IV each time", async () => {
     const key = await importKey(SECRET);
-    expect(await seal("x", key)).not.toBe(await seal("x", key));
+    expect(await seal("x", key, "a")).not.toBe(await seal("x", key, "a"));
   });
 
   it("refuses a wrong key and a tampered value", async () => {
-    const sealed = await seal("tok", await importKey(SECRET));
+    const sealed = await seal("tok", await importKey(SECRET), "acc-1");
     const other = await importKey(btoa(String.fromCharCode(...new Uint8Array(32).fill(9))));
-    await expect(open(sealed, other)).rejects.toThrow();
+    await expect(open(sealed, other, "acc-1")).rejects.toThrow();
+    await expect(open(sealed, await importKey(SECRET), "acc-2")).rejects.toThrow(); // copied onto another account
     const [v, iv, ct] = sealed.split(".");
     const flipped = ct.slice(0, -2) + (ct.at(-2) === "A" ? "B" : "A") + ct.at(-1);
-    await expect(open(`${v}.${iv}.${flipped}`, await importKey(SECRET))).rejects.toThrow();
+    await expect(open(`${v}.${iv}.${flipped}`, await importKey(SECRET), "acc-1")).rejects.toThrow();
   });
 
   it("rejects a missing or short key", async () => {
@@ -71,5 +72,18 @@ describe("hub accounts", () => {
     expect(acc).toMatchObject({ network: "instagram", externalId: "178", name: "@me", workspaceId: "default", dmEngine: true });
     expect((await loadTokens(db, acc.id, null))?.access).toBe("IGtok");
     expect(await listAccounts(db)).toHaveLength(1);
+  });
+});
+
+describe("sealed tokens are bound to their account", () => {
+  it("refuses a token row copied from one account to another", async () => {
+    const db = makeD1();
+    const key = await importKey(SECRET);
+    const mk = (ext: string) => ({ network: "linkedin" as const, externalId: ext, name: ext, avatarUrl: null, scopes: [], tokenExpiresAt: null });
+    const a = await saveAccount(db, "default", mk("a"), { access: "ta", expiresAt: null }, key, 1);
+    const b = await saveAccount(db, "default", mk("b"), { access: "tb", expiresAt: null }, key, 1);
+    await db.prepare("UPDATE hub_accounts SET token_sealed = (SELECT token_sealed FROM hub_accounts WHERE id = ?1) WHERE id = ?2").bind(a, b).run();
+    await expect(loadTokens(db, b, key)).rejects.toThrow();
+    expect((await loadTokens(db, a, key))?.access).toBe("ta");
   });
 });

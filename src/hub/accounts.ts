@@ -60,7 +60,10 @@ export async function getAccount(db: D1Database, id: string): Promise<SocialAcco
 
 // Insert or update by (network, external_id); keeps the existing id and workspace on reconnect. Returns the id.
 export async function saveAccount(db: D1Database, workspaceId: string, a: AccountDraft, tokens: TokenSet, key: CryptoKey, now: number): Promise<string> {
-  const sealed = await seal(JSON.stringify(tokens), key);
+  // The id must be known before sealing: the token is bound to it. A reconnect keeps the existing row's id.
+  const existing = await db.prepare("SELECT id FROM hub_accounts WHERE network = ? AND external_id = ?").bind(a.network, a.externalId).first<{ id: string }>();
+  const id = existing?.id ?? crypto.randomUUID();
+  const sealed = await seal(JSON.stringify(tokens), key, id);
   const row = await db
     .prepare(
       `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, avatar_url, status, scopes, token_sealed, token_expires_at, dm_engine, created_at, updated_at)
@@ -69,7 +72,7 @@ export async function saveAccount(db: D1Database, workspaceId: string, a: Accoun
          scopes = excluded.scopes, token_sealed = excluded.token_sealed, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at
        RETURNING id`,
     )
-    .bind(crypto.randomUUID(), workspaceId, a.network, a.externalId, a.name, a.avatarUrl, JSON.stringify(a.scopes), sealed, tokens.expiresAt, now, now)
+    .bind(id, workspaceId, a.network, a.externalId, a.name, a.avatarUrl, JSON.stringify(a.scopes), sealed, tokens.expiresAt, now, now)
     .first<{ id: string }>();
   return row!.id;
 }
@@ -93,7 +96,7 @@ export async function loadTokens(db: D1Database, id: string, key: CryptoKey | nu
     return { access, expiresAt: null, extra: pageId && pageToken ? { pageId, pageToken } : undefined };
   }
   if (!r.token_sealed || !key) return null;
-  return JSON.parse(await open(r.token_sealed, key)) as TokenSet;
+  return JSON.parse(await open(r.token_sealed, key, id)) as TokenSet;
 }
 
 // Makes sure FewChat's connected Instagram account is listed as the DM account, in the default workspace.

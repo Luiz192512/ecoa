@@ -103,7 +103,7 @@ export interface NetworkAdapter {
 
 Validation lives only in `src/hub/validate.ts` (`validate(network: Network, v: PostVariant, media: MediaInfo[]): string[]`, pt-BR messages, empty = ok, one limits table per network); adapters do not validate.
 
-Also landed in task 1.1: `src/hub/crypto.ts` `seal(plain: string, key: CryptoKey): Promise<string>` / `open(sealed: string, key: CryptoKey): Promise<string>` (AES-GCM, key from secret `HUB_TOKEN_KEY`); `src/hub/accounts.ts` repository (`listAccounts(db, workspaceId?)`, `getAccount`, `saveAccount(db, a, tokens, key)`, `loadTokens(db, id, key)`, `setStatus`); `src/hub/net/index.ts` adapter registry `adapters: Record<Network, NetworkAdapter>` (stubs until Phase 2); `src/hub/routes.ts` route table with every path reserved up front so later tasks only fill handlers:
+Also landed in task 1.1: `src/hub/crypto.ts` `seal(plain: string, key: CryptoKey, boundTo: string): Promise<string>` / `open(sealed: string, key: CryptoKey, boundTo: string): Promise<string>` (boundTo = account id, GCM additional data) (AES-GCM, key from secret `HUB_TOKEN_KEY`); `src/hub/accounts.ts` repository (`listAccounts(db, workspaceId?)`, `getAccount`, `saveAccount(db, a, tokens, key)`, `loadTokens(db, id, key)`, `setStatus`); `src/hub/net/index.ts` adapter registry `adapters: Record<Network, NetworkAdapter>` (stubs until Phase 2); `src/hub/routes.ts` route table with every path reserved up front so later tasks only fill handlers:
 
 | Route | Phase |
 |---|---|
