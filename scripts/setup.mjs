@@ -194,7 +194,9 @@ function setEnv(key, value) {
   else lines.push(`${key}=${value}`);
   writeFileSync(ENV_FILE, lines.join("\n").replace(/\n*$/, "\n"));
 }
-const SECRET_NAMES = ["INBOUND_SECRET", "ADMIN_PASSWORD", "META_VERIFY_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "REVIEW_PASSWORD", "SKOOL_AUTH_TOKEN", "ALERT_TOPIC", "MANYCHAT_API_KEY"];
+const SECRET_NAMES = ["INBOUND_SECRET", "ADMIN_PASSWORD", "META_VERIFY_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "REVIEW_PASSWORD", "SKOOL_AUTH_TOKEN", "ALERT_TOPIC", "MANYCHAT_API_KEY",
+  // Ecoa hub: the ids ride along with the secrets so one .env line is all each needs.
+  "HUB_TOKEN_KEY", "META_HUB_LOGIN_CONFIG_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"];
 const hex = (bytes) => randomBytes(bytes).toString("hex");
 // A password a person can read and type: four groups, no look-alike characters.
 function password() {
