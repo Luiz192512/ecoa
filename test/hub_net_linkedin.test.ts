@@ -153,10 +153,8 @@ describe("linkedin other methods", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("publish, status and insights are not implemented yet", async () => {
+  it("insights is not implemented yet (publish and status: hub_publish_linkedin.test.ts)", async () => {
     const t = { access: ACCESS, expiresAt: null };
-    await expect(linkedin.publish(env, {} as never, [], t)).rejects.toThrow(/not implemented yet/);
-    await expect(linkedin.status(env, "r", t)).rejects.toThrow(/not implemented yet/);
     await expect(linkedin.insights(env, {} as never, t, 0)).rejects.toThrow(/not implemented yet/);
   });
 });
