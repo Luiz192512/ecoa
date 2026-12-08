@@ -156,9 +156,7 @@ describe("instagram.disconnect and later phases", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("publish, status and insights are not implemented yet", () => {
-    expect(() => instagram.publish(env, {} as never, [], { access: "x", expiresAt: null })).toThrow(/not implemented yet/);
-    expect(() => instagram.status(env, "r", { access: "x", expiresAt: null })).toThrow(/not implemented yet/);
+  it("insights is not implemented yet (publish/status: test/hub_publish_instagram.test.ts)", () => {
     expect(() => instagram.insights(env, {} as never, { access: "x", expiresAt: null }, 0)).toThrow(/not implemented yet/);
     expect(SCOPES).toHaveLength(4);
   });

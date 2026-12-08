@@ -1,12 +1,15 @@
 // Instagram API with Instagram Login (graph.instagram.com): professional accounts without a Facebook Page.
-// OAuth, refresh and disconnect now; publish/status in Phase 3; insights in Phase 4.
+// OAuth, refresh and disconnect; publish/status (Phase 3) for every Instagram account, including the ones a Facebook
+// login returns (Page-linked, Facebook token) and the DM account; insights in Phase 4.
 // Docs: developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login,
-// .../instagram-platform/reference/access_token, .../instagram-platform/reference/refresh_access_token.
+// .../instagram-platform/reference/access_token, .../instagram-platform/reference/refresh_access_token,
+// .../instagram-platform/content-publishing.
 // FewChat's DM account may come back here too (same user_id as settings.ig_account_id): it is returned like any other;
 // accounts.ts keeps its dm_engine flag, and FewChat's settings are never touched from this file.
-import type { AccountDraft, HubEnv, NetworkAdapter, TokenSet } from "../types";
+import type { AccountDraft, HubEnv, MediaUrl, NetworkAdapter, PublishResult, TokenSet } from "../types";
 
 const IG_GRAPH = "https://graph.instagram.com/v26.0";
+const FB_GRAPH = "https://graph.facebook.com/v26.0";
 export const SCOPES = [
   "instagram_business_basic",
   "instagram_business_content_publish",
@@ -36,6 +39,81 @@ function fail(step: string, status: number, body: MetaError): Error {
 
 const json = async <T>(r: Response): Promise<T> => (await r.json().catch(() => ({}))) as T;
 const expiry = (now: number, s?: number) => (typeof s === "number" && s > 0 ? now + s * 1000 : null);
+
+// ---- Publishing (content publishing API: container, then media_publish). Same paths on both hosts.
+
+// Thrown by call(): Meta's code and HTTP status only, never its message or the URL (they can echo tokens).
+class GraphError extends Error {
+  constructor(
+    readonly http: number,
+    readonly code?: number,
+  ) {
+    super(`instagram graph: HTTP ${http}${code !== undefined ? ` code ${code}` : ""}`);
+  }
+}
+
+// A Facebook token (Unified login, or a Page token from the Hub's Facebook login) only works on graph.facebook.com
+// with the account's own id; an Instagram Login token ("IG...") on graph.instagram.com with "me". See src/meta.ts.
+const fbToken = (t: TokenSet) => t.access.startsWith("EA");
+
+async function call<T>(tokens: TokenSet, path: string, form?: Record<string, string>): Promise<T> {
+  const init: RequestInit = { headers: { Authorization: `Bearer ${tokens.access}` } };
+  if (form) Object.assign(init, { method: "POST", body: new URLSearchParams(form) });
+  const r = await fetch(`${fbToken(tokens) ? FB_GRAPH : IG_GRAPH}${path}`, init);
+  const b = await json<T & MetaError>(r);
+  if (!r.ok || b.error) throw new GraphError(r.status, typeof b.error === "object" ? b.error.code : b.code);
+  return b;
+}
+
+// The Instagram user id for the path. Instagram Login: "me". A Facebook token: PostVariant carries no external id and
+// the contract stays as is, so it comes from the Page the account is linked to (tokens.extra.pageId, set by
+// facebook.ts for Hub accounts and by accounts.loadTokens for the DM account), one lookup per publish. status() reads
+// it back from remoteRef, so polling needs no lookup.
+async function igUser(tokens: TokenSet): Promise<string> {
+  if (!fbToken(tokens)) return "me";
+  const pageId = tokens.extra?.pageId;
+  if (!pageId) throw new GraphError(400, 190); // no Page known: reconnecting through Facebook stores it
+  const p = await call<{ instagram_business_account?: { id?: string } }>(tokens, `/${pageId}?fields=instagram_business_account`);
+  if (!p.instagram_business_account?.id) throw new GraphError(400, 190);
+  return p.instagram_business_account.id;
+}
+
+// One media's container fields. A video alone is a REELS, a carousel child is a VIDEO, a story is STORIES.
+function mediaParams(m: MediaUrl, kind: "REELS" | "VIDEO" | "STORIES"): Record<string, string> {
+  const p: Record<string, string> = m.mime.startsWith("video/") ? { video_url: m.url, media_type: kind } : { image_url: m.url };
+  if (kind === "STORIES") p.media_type = "STORIES";
+  return p;
+}
+
+async function create(tokens: TokenSet, user: string, params: Record<string, string>): Promise<string> {
+  const b = await call<{ id?: string }>(tokens, `/${user}/media`, params);
+  if (!b.id) throw new GraphError(502);
+  return b.id;
+}
+
+const ALREADY: PublishResult = {
+  ok: false,
+  retryable: false,
+  error: "Este post já foi publicado no Instagram, mas o Ecoa não guardou o link. Confira no perfil antes de publicar de novo.",
+};
+
+function refused(code?: string, detail?: string): PublishResult {
+  if (code === "EXPIRED") return { ok: false, retryable: false, error: "O Instagram descartou a mídia preparada (expirou em 24 h). Publique de novo." };
+  const n = /\d{4,}/.exec(detail ?? "")?.[0]; // Meta's numeric error code only, never its text
+  return { ok: false, retryable: false, error: `O Instagram não conseguiu processar a mídia${n ? ` (código ${n})` : ""}. Confira o formato e o tamanho.` };
+}
+
+const RETRY_CODES = new Set([4, 17, 32, 613]);
+function failed(e: unknown): PublishResult {
+  if (!(e instanceof GraphError)) return { ok: false, retryable: true, error: "Falha de rede ao falar com o Instagram. O Ecoa tenta de novo." };
+  if (e.code === 190 || e.http === 401)
+    return { ok: false, retryable: false, error: "O Instagram não aceitou mais o acesso desta conta. Reconectar a conta em Contas." };
+  if (e.code !== undefined && RETRY_CODES.has(e.code)) return { ok: false, retryable: true, error: "Limite de uso do Instagram atingido. O Ecoa tenta de novo mais tarde." };
+  if (e.http >= 500) return { ok: false, retryable: true, error: "O Instagram está instável agora. O Ecoa tenta de novo." };
+  if (e.code === 10 || (e.code !== undefined && e.code >= 200 && e.code < 300))
+    return { ok: false, retryable: false, error: "Falta permissão para publicar nesta conta. Reconectar a conta em Contas." };
+  return { ok: false, retryable: false, error: `O Instagram recusou a publicação${e.code !== undefined ? ` (código ${e.code})` : ""}.` };
+}
 
 export const instagram: NetworkAdapter = {
   network: "instagram",
@@ -98,7 +176,56 @@ export const instagram: NetworkAdapter = {
   // sealed token is the caller's job, so there is nothing to call here.
   async disconnect() {},
 
-  publish: later("publish"),
-  status: later("status"),
+  // Creates the container(s) and stops: media_publish waits for status(), since videos process for a while.
+  async publish(_env, v, media, tokens) {
+    if (media.length === 0) return { ok: false, retryable: false, error: "O Instagram exige ao menos uma imagem ou vídeo." };
+    try {
+      const user = await igUser(tokens);
+      const story = v.options?.kind === "story";
+      const pending = (id: string): PublishResult => ({ ok: "pending", remoteRef: `c:${user}:${id}` });
+      if (media.length === 1 || story) {
+        const p = mediaParams(media[0], story ? "STORIES" : "REELS");
+        if (!story && v.caption) p.caption = v.caption; // a story has no caption
+        return pending(await create(tokens, user, p));
+      }
+      // shortcut: the children are not polled before the parent is created; Meta can refuse a parent whose video
+      // children are still processing (mapped like any refusal). Upgrade: return pending on the children, build the parent in status().
+      const children: string[] = [];
+      for (const m of media) children.push(await create(tokens, user, { ...mediaParams(m, "VIDEO"), is_carousel_item: "true" }));
+      const parent: Record<string, string> = { media_type: "CAROUSEL", children: children.join(",") };
+      if (v.caption) parent.caption = v.caption;
+      return pending(await create(tokens, user, parent));
+    } catch (e) {
+      return failed(e);
+    }
+  },
+
+  // remoteRef "c:<ig user id or me>:<container id>". Publishes once the container is FINISHED; safe to call again.
+  async status(_env, remoteRef, tokens) {
+    const m = /^c:([^:]+):(\d+)$/.exec(remoteRef);
+    if (!m) return { ok: false, retryable: false, error: "Referência de publicação do Instagram inválida." };
+    const [, user, container] = m;
+    try {
+      const st = await call<{ status_code?: string; status?: string }>(tokens, `/${container}?fields=status_code,status`);
+      if (st.status_code === "IN_PROGRESS") return { ok: "pending", remoteRef };
+      if (st.status_code === "PUBLISHED") return ALREADY;
+      if (st.status_code !== "FINISHED") return refused(st.status_code, st.status);
+      let id: string | undefined;
+      try {
+        id = (await call<{ id?: string }>(tokens, `/${user}/media_publish`, { creation_id: container })).id;
+      } catch (e) {
+        // A publish that went through while its answer was lost: Meta refuses the container the second time.
+        const again = await call<{ status_code?: string }>(tokens, `/${container}?fields=status_code`).catch(() => null);
+        if (again?.status_code === "PUBLISHED") return ALREADY;
+        throw e;
+      }
+      if (!id) return ALREADY; // accepted without an id: never risk a second post
+      // The post is live: a failed permalink lookup must not make the pipeline publish again.
+      const link = await call<{ permalink?: string }>(tokens, `/${id}?fields=permalink`).catch(() => null);
+      return link?.permalink ? { ok: true, externalId: id, url: link.permalink } : { ok: true, externalId: id };
+    } catch (e) {
+      return failed(e);
+    }
+  },
   insights: later("insights"),
 };
