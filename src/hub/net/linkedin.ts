@@ -52,7 +52,6 @@ function toTokens(t: TokenResponse, now: number, prev?: TokenSet): TokenSet {
   return tokens;
 }
 
-const notYet = (what: string) => () => Promise.reject(new Error(`LinkedIn ${what} not implemented yet`));
 
 // ---- Publishing (Phase 3) ----
 // Docs: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api
@@ -296,5 +295,7 @@ export const linkedin: NetworkAdapter = {
 
   publish: (env, v, media, tokens) => guard(() => publishPost(env, v, media, tokens.access)),
   status: (_env, remoteRef, tokens) => guard(() => videoStatus(remoteRef, tokens.access)),
-  insights: notYet("insights"), // Phase 4
+  // A personal profile has no analytics on the self-serve products (member post analytics need the Community Management
+  // API, approval only): nothing to fetch, so the runner simply gets no rows.
+  insights: async () => [],
 };

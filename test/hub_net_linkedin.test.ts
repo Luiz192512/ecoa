@@ -153,8 +153,8 @@ describe("linkedin other methods", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("insights is not implemented yet (publish and status: hub_publish_linkedin.test.ts)", async () => {
+  it("insights returns no rows: a personal profile has no analytics", async () => {
     const t = { access: ACCESS, expiresAt: null };
-    await expect(linkedin.insights(env, {} as never, t, 0)).rejects.toThrow(/not implemented yet/);
+    expect(await linkedin.insights(env, {} as never, t, 0)).toEqual([]);
   });
 });
