@@ -4,6 +4,10 @@ The final design is the "Console" direction: a dense operator dashboard on the e
 
 All UI copy is pt-BR, direct and warm. Never use the em dash or en dash; use commas, colons, periods or parentheses. Use the minus sign (U+2212) for negative deltas.
 
+## Logo
+
+A post with the e of Ecoa knocked out (the e ends in a DM bubble tail) and its echo behind: publish once, it echoes on every network. Master: `docs/hub/design/ecoa-logo.svg`, one evenodd path on a 256 grid; `LOGO` / `LOGO_PATH` in `src/theme.ts` draw it in `currentColor`, and the favicon flips black/white with the tab theme. Black and white only. The 300 px PNG (`ecoa-logo-300.png`, mark on white) is for the LinkedIn and Meta app pages. Clear space: 16 units of 256 on every side. Smallest: 16 px.
+
 ## Tokens
 
 Set on `:root` (light) and `:root[data-theme=dark]` plus `prefers-color-scheme` (dark), the way `theme.ts` already does. Names below are the canvas names; map `--warn` to the existing `--amber` slot only after updating its value (the current light `#b87400` fails 4.5:1 as text).

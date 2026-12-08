@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LOGO_PATH } from "../src/theme";
 import { makeD1 } from "./d1shim";
 import * as db from "../src/db";
 import worker from "../src/index";
@@ -139,14 +140,14 @@ describe("log in with Instagram", () => {
 });
 
 describe("favicon", () => {
-  it("every page carries the 📫 icon, and /favicon.ico serves it", async () => {
+  it("every page carries the Ecoa mark, and /favicon.ico serves it", async () => {
     const env = makeEnv();
     const login = await (await worker.fetch(new Request("https://x/login"), env, ctx)).text();
     expect(login).toContain('<link rel="icon" href="data:image/svg+xml,');
-    expect(decodeURIComponent(login)).toContain("📫");
+    expect(login).toContain(encodeURIComponent(LOGO_PATH));
     const ico = await worker.fetch(new Request("https://x/favicon.ico"), env, ctx);
     expect(ico.headers.get("Content-Type")).toBe("image/svg+xml");
-    expect(await ico.text()).toContain("📫");
+    expect(await ico.text()).toContain(LOGO_PATH);
   });
 });
 

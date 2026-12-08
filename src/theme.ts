@@ -72,10 +72,12 @@ const LIGHT = `--bg:#fff;--ink:#1f1f1f;--mut:#6b6b6b;--line:#d9d9d9;--hover:#f7f
 
 const CHEV = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e8e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`;
 
-// The app's mark: one emoji, used as the logo (rail, login page) and the site icon, so they always match.
-export const LOGO = "📫";
-// The site icon: the logo emoji as an SVG, inline on every page and served at /favicon.ico for anything that asks there.
-export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">${LOGO}</text></svg>`;
+// The app's mark (docs/hub/design/ecoa-logo.svg): a post with the e of Ecoa and its echo behind. One path, so the
+// rail, the login page and the site icon always match; currentColor follows the theme.
+export const LOGO_PATH = "M68 88H140A28 28 0 0 1 168 116V188A28 28 0 0 1 140 216H68A28 28 0 0 1 40 188V116A28 28 0 0 1 68 88ZM133.11 176.43A38 38 0 0 1 85 184.91L61.44 194.56L71.09 171A38 38 0 1 1 142 152H82A22 22 0 0 0 120.85 166.14ZM84.95 141A22 22 0 0 1 123.05 141ZM116 40H188A28 28 0 0 1 216 68V140A28 28 0 0 1 188 168H180V116A40 40 0 0 0 140 76H88V68A28 28 0 0 1 116 40Z";
+export const LOGO = `<svg viewBox="0 0 256 256" width="100%" height="100%" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
+// The site icon: the same mark, black on light tabs and white on dark ones; inline on every page and served at /favicon.ico.
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 24 208 208"><style>path{fill:#000}@media(prefers-color-scheme:dark){path{fill:#fff}}</style><path fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
 export const FAVICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}">`;
 
 export const HEAD = `${FAVICON}<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t;if(localStorage.getItem("nav")==="min")document.documentElement.classList.add("nav-min")}catch(e){}
@@ -115,7 +117,7 @@ svg{flex:none}
 .side{position:fixed;top:0;bottom:0;left:0;width:var(--rail);background:var(--canvas);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;z-index:5;transition:width .3s var(--ease)}
 .brand{display:flex;align-items:center;gap:10px;height:60px;padding:0 20px;border-bottom:1px solid var(--line);font-size:19px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;flex:none;color:var(--ink);opacity:1}
 .brand:hover{opacity:1}
-.logo{width:24px;height:24px;display:grid;place-items:center;flex:none;font:22px/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.logo{width:24px;height:24px;display:grid;place-items:center;flex:none;color:var(--ink)}
 .side .who{display:flex;align-items:center;gap:10px;height:64px;padding:0 18px;border-bottom:1px solid var(--line);white-space:nowrap;flex:none;color:var(--ink);font-size:13px;line-height:18px;min-width:0;opacity:1}
 .side .who .av{width:28px;height:28px;font-size:12px}
 .side .who .l{overflow:hidden;text-overflow:ellipsis;min-width:0}

@@ -1,3 +1,5 @@
+<img src="docs/hub/design/ecoa-logo.svg" alt="" width="72" height="72">
+
 # Ecoa
 
 **Publish to every network and answer every DM from one place.** Ecoa schedules and publishes posts to Instagram, Facebook Pages and LinkedIn, shows the analytics of every account in one dashboard, and keeps comment-to-DM and story automations on your Instagram account. It is self-hosted on your own Cloudflare account and uses only the networks' official APIs.
