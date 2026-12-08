@@ -156,8 +156,8 @@ describe("instagram.disconnect and later phases", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("insights is not implemented yet (publish/status: test/hub_publish_instagram.test.ts)", () => {
-    expect(() => instagram.insights(env, {} as never, { access: "x", expiresAt: null }, 0)).toThrow(/not implemented yet/);
+  it("asks for the insights scope (publish/status: test/hub_publish_instagram.test.ts, insights: test/hub_insights_instagram.test.ts)", () => {
+    expect(SCOPES).toContain("instagram_business_manage_insights");
     expect(SCOPES).toHaveLength(4);
   });
 });

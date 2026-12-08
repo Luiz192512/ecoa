@@ -6,7 +6,7 @@
 // .../instagram-platform/content-publishing.
 // FewChat's DM account may come back here too (same user_id as settings.ig_account_id): it is returned like any other;
 // accounts.ts keeps its dm_engine flag, and FewChat's settings are never touched from this file.
-import type { AccountDraft, HubEnv, MediaUrl, NetworkAdapter, PublishResult, TokenSet } from "../types";
+import type { AccountDraft, HubEnv, InsightRow, MediaUrl, NetworkAdapter, PublishResult, SocialAccount, TokenSet } from "../types";
 
 const IG_GRAPH = "https://graph.instagram.com/v26.0";
 const FB_GRAPH = "https://graph.facebook.com/v26.0";
@@ -18,10 +18,6 @@ export const SCOPES = [
 ];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LONG_LIVED_MS = 60 * DAY_MS;
-
-const later = (what: string) => () => {
-  throw new Error(`instagram: ${what} not implemented yet`);
-};
 
 function app(env: HubEnv): { id: string; secret: string } {
   if (!env.INSTAGRAM_APP_ID || !env.INSTAGRAM_APP_SECRET) throw new Error("instagram: INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET must be set");
@@ -112,6 +108,98 @@ function failed(e: unknown): PublishResult {
   if (e.code === 10 || (e.code !== undefined && e.code >= 200 && e.code < 300))
     return { ok: false, retryable: false, error: "Falta permissão para publicar nesta conta. Reconectar a conta em Contas." };
   return { ok: false, retryable: false, error: `O Instagram recusou a publicação${e.code !== undefined ? ` (código ${e.code})` : ""}.` };
+}
+
+// ---- Insights (Phase 4). Instagram Platform insights, v26.0:
+// account: developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights
+// media:   developers.facebook.com/docs/instagram-platform/api-reference/instagram-media/insights
+// `views` replaced `impressions`/`plays` (v22); `website_clicks` was dropped (v21), `profile_links_taps` is its successor.
+// views, total_interactions and profile_links_taps only come as metric_type=total_value (one number for since..until),
+// so each local day is one call; reach also answers total_value, so it rides the same call.
+// follower_count is new followers per day, not the total: `followers` is the followers_count field, a snapshot for today.
+
+const TZ_OFFSET_MS = 3 * 60 * 60 * 1000; // shortcut: America/Sao_Paulo is a fixed UTC-3 (no DST since 2019); use Intl if Brazil brings DST back
+export const localDay = (ms: number) => new Date(ms - TZ_OFFSET_MS).toISOString().slice(0, 10);
+const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`) + TZ_OFFSET_MS;
+
+// Network metric name -> InsightRow metric key.
+const ACCOUNT_METRICS: Record<string, string> = { reach: "reach", views: "views", total_interactions: "engagements", profile_links_taps: "clicks" };
+const POST_METRICS: Record<string, string> = { views: "views", reach: "reach", likes: "likes", comments: "comments", shares: "shares", saved: "saves" };
+// Stories have no likes, comments or saves (and their insights go away after 24 h: the call fails, the row is skipped).
+const STORY_METRICS: Record<string, string> = { views: "views", reach: "reach", shares: "shares" };
+const LIMIT_CODES = new Set([4, 17, 32, 613, 80002]);
+
+type InsightItem = { name: string; total_value?: { value?: number }; values?: { value?: number }[] };
+const valueOf = (d: InsightItem) => (typeof d.total_value?.value === "number" ? d.total_value.value : d.values?.[0]?.value);
+const authError = (e: unknown) => e instanceof GraphError && (e.code === 190 || e.http === 401);
+
+export async function instagramInsights(env: HubEnv, account: SocialAccount, tokens: TokenSet, since: number, now = Date.now()): Promise<InsightRow[]> {
+  // A Facebook token needs the account's Instagram id (externalId) on graph.facebook.com; Instagram Login uses "me".
+  const user = fbToken(tokens) ? account.externalId : "me";
+  let limited = false;
+  // One insights call per subject; when Meta refuses the batch (a metric this media doesn't have), each metric alone,
+  // so one bad metric never loses the rest. Auth throws "auth:"; a rate limit stops every later call and keeps what was read.
+  const guard = async <T>(f: () => Promise<T>): Promise<T | null> => {
+    if (limited) return null;
+    try {
+      return await f();
+    } catch (e) {
+      if (authError(e)) throw new Error(`auth: ${(e as Error).message}`);
+      if (e instanceof GraphError && e.code !== undefined && LIMIT_CODES.has(e.code)) limited = true;
+      return null;
+    }
+  };
+  async function read(path: string, names: Record<string, string>, extra: Record<string, string>): Promise<Record<string, number>> {
+    const get = (list: string[]) =>
+      guard(async () => {
+        const b = await call<{ data?: InsightItem[] }>(tokens, `${path}?${new URLSearchParams({ metric: list.join(","), ...extra })}`);
+        const out: Record<string, number> = {};
+        for (const d of b.data ?? []) {
+          const v = valueOf(d);
+          if (names[d.name] && typeof v === "number") out[names[d.name]] = v;
+        }
+        return out;
+      });
+    const all = Object.keys(names);
+    const whole = await get(all);
+    if (whole) return whole;
+    const out: Record<string, number> = {};
+    for (const m of all) Object.assign(out, await get([m]));
+    return out;
+  }
+
+  const rows: InsightRow[] = [];
+  const today = localDay(now);
+  for (let day = localDay(since); day <= today; day = localDay(dayStart(day) + DAY_MS)) {
+    const from = dayStart(day);
+    const metrics = await read(`/${user}/insights`, ACCOUNT_METRICS, {
+      period: "day",
+      metric_type: "total_value",
+      since: String(Math.floor(from / 1000)),
+      until: String(Math.floor(Math.min(from + DAY_MS, now) / 1000)),
+    });
+    if (day === today) {
+      const me = await guard(() => call<{ followers_count?: number }>(tokens, `/${user}?fields=followers_count`));
+      if (typeof me?.followers_count === "number") metrics.followers = me.followers_count;
+    }
+    if (Object.keys(metrics).length) rows.push({ kind: "account", refId: account.id, day, metrics });
+  }
+
+  // Lifetime totals of this account's posts published in the window (and a week before it): one snapshot row for today.
+  // Only the published parent's id is stored, so carousel children (no insights of their own) are never asked for.
+  const { results } = await env.DB
+    .prepare("SELECT id, external_id, options FROM hub_variants WHERE account_id = ? AND status = 'published' AND external_id IS NOT NULL AND published_at >= ?")
+    .bind(account.id, since - 7 * DAY_MS)
+    .all<{ id: string; external_id: string; options: string }>();
+  for (const v of results) {
+    let story = false;
+    try {
+      story = (JSON.parse(v.options || "{}") as { kind?: string }).kind === "story";
+    } catch {}
+    const metrics = await read(`/${v.external_id}/insights`, story ? STORY_METRICS : POST_METRICS, {});
+    if (Object.keys(metrics).length) rows.push({ kind: "post", refId: v.id, day: today, metrics });
+  }
+  return rows;
 }
 
 export const instagram: NetworkAdapter = {
@@ -226,5 +314,5 @@ export const instagram: NetworkAdapter = {
       return failed(e);
     }
   },
-  insights: later("insights"),
+  insights: (env, account, tokens, since) => instagramInsights(env, account, tokens, since),
 };
