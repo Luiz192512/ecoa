@@ -4,7 +4,7 @@
 //       https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2
 //       https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens
 // Errors carry the HTTP status and LinkedIn's error code only: never a token, code or secret.
-import type { HubEnv, NetworkAdapter, TokenSet } from "../types";
+import type { HubEnv, MediaUrl, NetworkAdapter, PostVariant, PublishResult, TokenSet } from "../types";
 
 const AUTH = "https://www.linkedin.com/oauth/v2/authorization";
 const TOKEN = "https://www.linkedin.com/oauth/v2/accessToken";
@@ -53,6 +53,173 @@ function toTokens(t: TokenResponse, now: number, prev?: TokenSet): TokenSet {
 }
 
 const notYet = (what: string) => () => Promise.reject(new Error(`LinkedIn ${what} not implemented yet`));
+
+// ---- Publishing (Phase 3) ----
+// Docs: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api
+//       https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api
+//       https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api
+// Text and image posts are created inside publish(). A video is uploaded and finalized inside publish(), which then
+// returns { ok: "pending", remoteRef }; LinkedIn processes it asynchronously and status() creates the post once the
+// video is AVAILABLE. status() never sees the PostVariant, so remoteRef carries everything it needs:
+//   "v|<video URN>|<person id>|<caption, UTF-8 base64url>"
+// A LinkedIn caption is at most 3000 characters, so remoteRef stays under ~12 KB (D1's remote_ref is unbounded TEXT).
+const REST = "https://api.linkedin.com/rest";
+const REST_HEADERS = { "Linkedin-Version": "202611", "X-Restli-Protocol-Version": "2.0.0" };
+
+// Thrown inside publish()/status() to return a PublishResult; anything else thrown is a network error (retryable).
+class Stop {
+  constructor(readonly result: PublishResult) {}
+}
+
+const fails = (retryable: boolean, error: string) => new Stop({ ok: false, retryable, error });
+
+// HTTP status and LinkedIn's short code only: a body can echo request data.
+async function apiFail(what: string, res: Response): Promise<Stop> {
+  const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+  const code = typeof body?.code === "string" && /^[A-Z_]{1,64}$/.test(body.code) ? ` ${body.code}` : "";
+  if (res.status === 401) return fails(false, "Reconectar a conta: o acesso ao LinkedIn expirou ou foi revogado.");
+  if (res.status === 429) return fails(true, `O LinkedIn limitou as publicações por agora (${what}). Vamos tentar de novo.`);
+  if (res.status >= 500) return fails(true, `O LinkedIn está instável (${what}: HTTP ${res.status}). Vamos tentar de novo.`);
+  return fails(false, `O LinkedIn recusou a publicação (${what}: HTTP ${res.status}${code}).`);
+}
+
+async function rest(token: string, path: string, body?: unknown): Promise<Response> {
+  return fetch(`${REST}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${token}`, ...REST_HEADERS, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function restJson<T>(token: string, what: string, path: string, body?: unknown): Promise<T> {
+  const res = await rest(token, path, body);
+  if (!res.ok) throw await apiFail(what, res);
+  return (await res.json()) as T;
+}
+
+// Upload URLs are LinkedIn hosts; the bearer token never goes anywhere else.
+function uploadHeaders(url: string, token: string): Record<string, string> {
+  const h: Record<string, string> = { "content-type": "application/octet-stream" };
+  if (/(^|\.)linkedin\.com$/.test(new URL(url).hostname)) h.authorization = `Bearer ${token}`;
+  return h;
+}
+
+// Our own signed media link (R2). A video part is at most ~4 MB, so one part is held in memory, never a whole video.
+async function readMedia(url: string, range?: [number, number]): Promise<ArrayBuffer> {
+  const res = await fetch(url, range ? { headers: { range: `bytes=${range[0]}-${range[1]}` } } : undefined);
+  if (!res.ok) throw fails(res.status >= 500, `Não foi possível ler a mídia do post (HTTP ${res.status}).`);
+  const buf = await res.arrayBuffer();
+  if (range && buf.byteLength !== range[1] - range[0] + 1) throw fails(true, "A mídia do post veio incompleta. Vamos tentar de novo.");
+  return buf;
+}
+
+// Posts API commentary is "little text": these characters must be escaped or LinkedIn drops the text after them.
+// '#' is left alone so hashtags still work.
+const littleText = (s: string) => s.replace(/[\\|{}@[\]()<>*_~]/g, (c) => `\\${c}`);
+
+const b64url = (s: string) => {
+  let bin = "";
+  for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const unb64url = (s: string) => {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+// The token is all publish() gets, so the author comes from userinfo (the same sub exchange() stored as externalId).
+async function personId(token: string): Promise<string> {
+  const res = await fetch(USERINFO, { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw await apiFail("perfil", res);
+  const u = (await res.json().catch(() => ({}))) as { sub?: string };
+  if (!u.sub) throw fails(false, "O LinkedIn não informou o perfil da conta. Reconectar a conta pode resolver.");
+  return u.sub;
+}
+
+async function createPost(token: string, person: string, caption: string, content?: unknown): Promise<PublishResult> {
+  const res = await rest(token, "/posts", {
+    author: `urn:li:person:${person}`,
+    commentary: littleText(caption),
+    visibility: "PUBLIC",
+    distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+    ...(content ? { content } : {}),
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  });
+  if (!res.ok) throw await apiFail("post", res);
+  const urn = res.headers.get("x-restli-id");
+  if (!urn) throw fails(false, "O LinkedIn aceitou o post mas não devolveu o id dele. Confira o perfil antes de tentar de novo.");
+  return { ok: true, externalId: urn, url: `https://www.linkedin.com/feed/update/${urn}` };
+}
+
+async function uploadImage(token: string, person: string, m: MediaUrl): Promise<string> {
+  const init = await restJson<{ value: { uploadUrl: string; image: string } }>(token, "imagem", "/images?action=initializeUpload", {
+    initializeUploadRequest: { owner: `urn:li:person:${person}` },
+  });
+  const body = await readMedia(m.url);
+  const put = await fetch(init.value.uploadUrl, { method: "PUT", headers: uploadHeaders(init.value.uploadUrl, token), body });
+  if (!put.ok) throw await apiFail("envio da imagem", put);
+  return init.value.image;
+}
+
+interface VideoInit {
+  value: { video: string; uploadToken?: string; uploadInstructions: { uploadUrl: string; firstByte: number; lastByte: number }[] };
+}
+
+async function uploadVideo(token: string, person: string, m: MediaUrl): Promise<string> {
+  const init = await restJson<VideoInit>(token, "vídeo", "/videos?action=initializeUpload", {
+    initializeUploadRequest: { owner: `urn:li:person:${person}`, fileSizeBytes: m.bytes, uploadCaptions: false, uploadThumbnail: false },
+  });
+  const ids: string[] = [];
+  for (const part of init.value.uploadInstructions) {
+    const body = await readMedia(m.url, [part.firstByte, part.lastByte]);
+    const put = await fetch(part.uploadUrl, { method: "PUT", headers: uploadHeaders(part.uploadUrl, token), body });
+    if (!put.ok) throw await apiFail("envio do vídeo", put);
+    const etag = put.headers.get("etag");
+    if (!etag) throw fails(true, "O LinkedIn não confirmou uma parte do vídeo. Vamos tentar de novo.");
+    ids.push(etag);
+  }
+  const fin = await rest(token, "/videos?action=finalizeUpload", {
+    finalizeUploadRequest: { video: init.value.video, uploadToken: init.value.uploadToken ?? "", uploadedPartIds: ids },
+  });
+  if (!fin.ok) throw await apiFail("finalização do vídeo", fin);
+  return init.value.video;
+}
+
+async function publishPost(v: PostVariant, media: MediaUrl[], token: string): Promise<PublishResult> {
+  const videos = media.filter((m) => m.mime.startsWith("video/"));
+  if (videos.length && media.length > 1) return { ok: false, retryable: false, error: "No LinkedIn um post leva um vídeo sozinho, sem outras mídias." };
+  const person = await personId(token);
+  if (videos.length) {
+    const video = await uploadVideo(token, person, videos[0]);
+    return { ok: "pending", remoteRef: `v|${video}|${person}|${b64url(v.caption)}` };
+  }
+  if (!media.length) return createPost(token, person, v.caption);
+  const images: string[] = [];
+  for (const m of media) images.push(await uploadImage(token, person, m));
+  const content = images.length === 1 ? { media: { id: images[0] } } : { multiImage: { images: images.map((id) => ({ id })) } };
+  return createPost(token, person, v.caption, content);
+}
+
+// Safe to call many times: it creates the post only on the call that sees AVAILABLE, and returns { ok: true } then,
+// after which the pipeline must stop polling (it records externalId and never calls status() for that ref again).
+async function videoStatus(remoteRef: string, token: string): Promise<PublishResult> {
+  const [kind, video, person, caption] = remoteRef.split("|");
+  if (kind !== "v" || !video || !person || caption === undefined) return { ok: false, retryable: false, error: "Referência de publicação do LinkedIn inválida." };
+  const s = await restJson<{ status?: string }>(token, "status do vídeo", `/videos/${encodeURIComponent(video)}`);
+  if (s.status === "AVAILABLE") return createPost(token, person, unb64url(caption), { media: { id: video } });
+  if (s.status === "PROCESSING_FAILED") return { ok: false, retryable: false, error: "O LinkedIn não conseguiu processar o vídeo. Tente outro arquivo." };
+  return { ok: "pending", remoteRef };
+}
+
+async function guard(run: () => Promise<PublishResult>): Promise<PublishResult> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof Stop) return e.result;
+    return { ok: false, retryable: true, error: "Falha de rede ao falar com o LinkedIn. Vamos tentar de novo." };
+  }
+}
 
 export const linkedin: NetworkAdapter = {
   network: "linkedin",
@@ -109,7 +276,7 @@ export const linkedin: NetworkAdapter = {
   // Forgetting the sealed token is the disconnect; the owner can also remove the app at linkedin.com/psettings.
   async disconnect() {},
 
-  publish: notYet("publish"), // Phase 3
-  status: notYet("status"), // Phase 3
+  publish: (_env, v, media, tokens) => guard(() => publishPost(v, media, tokens.access)),
+  status: (_env, remoteRef, tokens) => guard(() => videoStatus(remoteRef, tokens.access)),
   insights: notYet("insights"), // Phase 4
 };
