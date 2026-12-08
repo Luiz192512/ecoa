@@ -91,11 +91,10 @@ async function create(tokens: TokenSet, user: string, params: Record<string, str
   return b.id;
 }
 
-const ALREADY: PublishResult = {
-  ok: false,
-  retryable: false,
-  error: "Este post já foi publicado no Instagram, mas o Ecoa não guardou o link. Confira no perfil antes de publicar de novo.",
-};
+const ALREADY_MSG = "Este post já foi publicado no Instagram, mas o Ecoa não guardou o link. Confira no perfil antes de publicar de novo.";
+const ALREADY: PublishResult = { ok: false, retryable: false, error: ALREADY_MSG };
+// The container already went out (its answer was lost): publish.ts settles it as published, never as a failure.
+export const isAlreadyPublished = (error: string) => error === ALREADY_MSG;
 
 function refused(code?: string, detail?: string): PublishResult {
   if (code === "EXPIRED") return { ok: false, retryable: false, error: "O Instagram descartou a mídia preparada (expirou em 24 h). Publique de novo." };

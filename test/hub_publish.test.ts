@@ -24,6 +24,7 @@ const SECRET = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 const NOW = Date.UTC(2026, 11, 8, 15);
 const MIN = 60_000;
 const ORIGIN = "https://ecoa.example";
+const ALREADY = "Este post já foi publicado no Instagram, mas o Ecoa não guardou o link. Confira no perfil antes de publicar de novo.";
 
 const pub = (n: "instagram" | "facebook" | "linkedin") => vi.mocked(adapters[n]!.publish as NetworkAdapter["publish"]);
 const stat = (n: "instagram" | "facebook" | "linkedin") => vi.mocked(adapters[n]!.status as NetworkAdapter["status"]);
@@ -138,6 +139,19 @@ describe("savePost", () => {
     await env.DB.prepare("UPDATE hub_variants SET status = 'publishing'").run();
     expect(await savePost(env, { workspaceId: "default", scheduledAt: null, variants: [{ accountId: fb, caption: "d", mediaKeys: [], options: {} }] }, NOW, id)).toHaveProperty("errors.post");
   });
+
+  it("an edit that loses the race with the scheduler writes nothing", async () => {
+    const ig = await account("instagram", "loja");
+    const id = await schedule([ig], NOW + MIN, [7]);
+    // The tick claimed the post but not its variants yet: the pre-checks pass, the batch must not.
+    await env.DB.prepare("UPDATE hub_posts SET status = 'publishing' WHERE id = ?").bind(id).run();
+    const before = await variants(id);
+    const r = await savePost(env, { workspaceId: "default", scheduledAt: null, variants: [{ accountId: ig, caption: "novo", mediaKeys: [], options: {}, triggerIds: [8] }] }, NOW, id);
+    expect(r).toEqual({ errors: { post: ["Este post começou a ser publicado enquanto você editava e não foi alterado."] } });
+    expect(await variants(id)).toEqual(before);
+    expect((await env.DB.prepare("SELECT trigger_id FROM hub_post_automations").all()).results).toEqual([{ trigger_id: 7 }]);
+    expect(await postStatus(id)).toBe("publishing");
+  });
 });
 
 describe("publishTick", () => {
@@ -238,6 +252,41 @@ describe("runPublishJobs", () => {
     expect(String((await variants(id))[0].error)).toMatch(/15 minutos/);
     expect(await postStatus(id)).toBe("failed");
     expect(pushes).toEqual([expect.stringMatching(/^Ecoa: falha ao publicar \| .*Instagram, loja/)]);
+
+    // "Tentar de novo" with a remote_ref only asks status(); Instagram's "already published" settles it as published.
+    stat("instagram").mockResolvedValue({ ok: false, retryable: false, error: ALREADY });
+    sent = [];
+    await retryVariant(env, (await variants(id))[0].id as string, NOW + 20 * MIN);
+    await runPublishJobs(env, ORIGIN, [sent[0].body], NOW + 20 * MIN);
+    expect(pub("instagram")).toHaveBeenCalledTimes(1);
+    expect((await variants(id))[0]).toMatchObject({ status: "published", remote_ref: "c", error: null, external_id: null, url: null, published_at: NOW + 20 * MIN });
+    expect(vi.mocked(bindAutomation)).not.toHaveBeenCalled();
+  });
+
+  it("the tick's poll keeps the remote_ref when Instagram says the post already went out", async () => {
+    const ig = await account("instagram", "loja");
+    const { id, jobs } = await queued([ig]);
+    pub("instagram").mockResolvedValue({ ok: "pending", remoteRef: "c" });
+    await runPublishJobs(env, ORIGIN, jobs, NOW);
+    stat("instagram").mockResolvedValue({ ok: false, retryable: false, error: ALREADY });
+    await publishTick(env, ORIGIN, NOW + MIN);
+    expect((await variants(id))[0]).toMatchObject({ status: "published", remote_ref: "c", error: null });
+    expect(await postStatus(id)).toBe("published");
+    expect(pushes).toEqual([]);
+  });
+
+  it("a poll leases the row first, so an overlapping tick never calls status() for it again", async () => {
+    const li = await account("linkedin", "eu");
+    const { id, jobs } = await queued([li]);
+    pub("linkedin").mockResolvedValue({ ok: "pending", remoteRef: "v|x" });
+    await runPublishJobs(env, ORIGIN, jobs, NOW);
+    stat("linkedin").mockImplementation(async () => {
+      await publishTick(env, ORIGIN, NOW + MIN); // a second cron run while the first is still inside status()
+      return { ok: true, externalId: "urn:li:share:1" };
+    });
+    await publishTick(env, ORIGIN, NOW + MIN);
+    expect(stat("linkedin")).toHaveBeenCalledTimes(1);
+    expect((await variants(id))[0]).toMatchObject({ status: "published", external_id: "urn:li:share:1" });
   });
 
   it("an expired token fails the variant once, sets the account to reconnect and never retries", async () => {

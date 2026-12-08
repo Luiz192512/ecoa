@@ -16,6 +16,7 @@ import { bindPublished } from "./bind";
 import { importKey } from "./crypto";
 import { mediaInfo, signedUrl } from "./media";
 import { adapters } from "./net";
+import { isAlreadyPublished } from "./net/instagram";
 import type { HubEnv, Network, PostStatus, PostVariant, PublishJob, PublishResult, SocialAccount, TokenSet, VariantStatus } from "./types";
 import { validate } from "./validate";
 
@@ -28,6 +29,9 @@ const CHECK_EVERY_MS = 60_000;
 const PENDING_GIVE_UP_MS = 15 * MIN;
 const QUEUED_STALE_MS = 15 * MIN; // longer than the longest retry delay (2 min)
 const STUCK_MS = 20 * MIN; // longer than a queue consumer can run
+// Every statement of a post edit (and of a new post, harmlessly) runs only while the post is editable. Binds the post id.
+const EDITABLE = "EXISTS (SELECT 1 FROM hub_posts WHERE id = ? AND status IN ('draft', 'scheduled'))";
+const POLL_LEASE_MS = 5 * MIN; // longer than one status() call; settle() sets the real next check
 
 export const DISCONNECTED = "Conta desconectada: reconecte em Contas";
 const CHECK_NETWORK = "Não foi possível confirmar se o post saiu. Confira na rede antes de tentar de novo.";
@@ -101,6 +105,13 @@ export async function publishTick(env: HubEnv, origin: string, now: number): Pro
     .all<VariantRow>();
   for (const v of due) {
     try {
+      // Lease: an overlapping tick that read the same row finds next_check_at moved and skips it, so status() (which
+      // creates the LinkedIn video post) never runs twice at once for one variant.
+      const lease = await db
+        .prepare("UPDATE hub_variants SET next_check_at = ? WHERE id = ? AND status = 'publishing' AND next_check_at = ? RETURNING id")
+        .bind(now + POLL_LEASE_MS, v.id, v.next_check_at)
+        .first();
+      if (!lease) continue;
       // updated_at is the first 'pending' answer: polls only move next_check_at.
       if (now - v.updated_at > PENDING_GIVE_UP_MS) {
         await fail(env, v, null, PENDING_TIMEOUT, now);
@@ -186,6 +197,15 @@ async function settle(env: HubEnv, v: VariantRow, account: SocialAccount, r: Pub
         "UPDATE hub_variants SET remote_ref = ?1, next_check_at = ?2, updated_at = CASE WHEN remote_ref IS ?1 THEN updated_at ELSE ?3 END WHERE id = ?4 AND status = 'publishing'",
       )
       .bind(r.remoteRef, now + (fromStatus ? CHECK_EVERY_MS : FIRST_CHECK_MS), now, v.id)
+      .run();
+    return;
+  }
+  // Instagram published the container but its answer was lost: published, without the link it could not read back.
+  // remote_ref stays, so nothing ever publishes it again.
+  if (account.network === "instagram" && isAlreadyPublished(r.error)) {
+    await db
+      .prepare("UPDATE hub_variants SET status = 'published', published_at = ?, error = NULL, next_check_at = NULL, updated_at = ? WHERE id = ? AND status IN ('queued', 'publishing')")
+      .bind(now, now, v.id)
       .run();
     return;
   }
@@ -344,9 +364,9 @@ export async function savePost(env: HubEnv, input: PostInput, now: number, postI
     const live = await db.prepare("SELECT 1 FROM hub_variants WHERE post_id = ? AND status IN ('published', 'publishing') LIMIT 1").bind(postId).first();
     if (live) return { errors: { post: ["Este post já começou a ser publicado e não pode ser alterado."] } };
     stmts.push(
-      db.prepare("DELETE FROM hub_post_automations WHERE variant_id IN (SELECT id FROM hub_variants WHERE post_id = ?)").bind(postId),
-      db.prepare("DELETE FROM hub_variants WHERE post_id = ?").bind(postId),
-      db.prepare("UPDATE hub_posts SET status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?").bind(status, scheduledAt, now, postId),
+      db.prepare(`DELETE FROM hub_post_automations WHERE variant_id IN (SELECT id FROM hub_variants WHERE post_id = ?) AND ${EDITABLE}`).bind(postId, postId),
+      db.prepare(`DELETE FROM hub_variants WHERE post_id = ? AND ${EDITABLE}`).bind(postId, postId),
+      db.prepare("UPDATE hub_posts SET status = ?, scheduled_at = ?, updated_at = ? WHERE id = ? AND status IN ('draft', 'scheduled') RETURNING id").bind(status, scheduledAt, now, postId),
     );
   } else {
     stmts.push(
@@ -357,14 +377,16 @@ export async function savePost(env: HubEnv, input: PostInput, now: number, postI
     const vid = crypto.randomUUID();
     stmts.push(
       db
-        .prepare("INSERT INTO hub_variants (id, post_id, account_id, caption, media_keys, options, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(vid, id, iv.accountId, iv.caption, JSON.stringify(iv.mediaKeys), JSON.stringify(iv.options ?? {}), status, now),
+        .prepare(`INSERT INTO hub_variants (id, post_id, account_id, caption, media_keys, options, status, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${EDITABLE}`)
+        .bind(vid, id, iv.accountId, iv.caption, JSON.stringify(iv.mediaKeys), JSON.stringify(iv.options ?? {}), status, now, id),
     );
     if (networks[i] === "instagram") {
-      for (const t of new Set(iv.triggerIds ?? [])) stmts.push(db.prepare("INSERT INTO hub_post_automations (variant_id, trigger_id) VALUES (?, ?)").bind(vid, t));
+      for (const t of new Set(iv.triggerIds ?? [])) stmts.push(db.prepare(`INSERT INTO hub_post_automations (variant_id, trigger_id) SELECT ?, ? WHERE ${EDITABLE}`).bind(vid, t, id));
     }
   });
-  await db.batch(stmts);
+  const res = await db.batch(stmts);
+  // The scheduler claimed the post between the checks above and the batch: nothing was written.
+  if (postId && !(res[2] as D1Result).results?.length) return { errors: { post: ["Este post começou a ser publicado enquanto você editava e não foi alterado."] } };
   return { id };
 }
 

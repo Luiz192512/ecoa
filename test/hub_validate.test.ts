@@ -53,7 +53,13 @@ describe("instagram", () => {
     expect(ig("", n(10), { kind: "carousel" })).toEqual([]);
     expect(ig("", n(1), { kind: "carousel" })[0]).toMatch(/2 a 10 itens \(tem 1\)/);
     expect(ig("", n(11), { kind: "carousel" })[0]).toMatch(/tem 11/);
-    expect(ig("", [jpg(), mp4({ durationMs: 61_000 })], { kind: "carousel" })[0]).toMatch(/item 2: o vídeo passa de 1 min/);
+    expect(ig("", [jpg(), jpg({ mime: "image/png" })], { kind: "carousel" })[0]).toMatch(/item 2: o Instagram só aceita imagem JPEG/);
+  });
+
+  it("carousel with a video is refused", () => {
+    expect(ig("", [jpg(), mp4()], { kind: "carousel" })).toEqual([
+      "Instagram: carrossel com vídeo ainda não é suportado pelo Ecoa; use só imagens ou publique o vídeo como reel.",
+    ]);
   });
 
   it("reels: format, 3 s to 15 min, 300 MB", () => {

@@ -129,6 +129,46 @@ describe("Contas page", () => {
     expect(await getAccount(env.DB, id)).toBeNull();
   });
 
+  it("disconnect with posts: unsent ones go, a published one keeps the account as Reconectar without its token", async () => {
+    const env = makeEnv();
+    const id = await add(env, "default", "facebook", "Página", null);
+    const other = await add(env, "default", "linkedin", "Eu", null);
+    const ins = (vid: string, pid: string, acc: string, status: string) =>
+      env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO hub_posts (id, workspace_id, status, created_at, updated_at) VALUES (?, 'default', 'scheduled', 1, 1)").bind(pid),
+        env.DB.prepare("INSERT INTO hub_variants (id, post_id, account_id, status) VALUES (?, ?, ?, ?)").bind(vid, pid, acc, status),
+      ]);
+    await ins("v1", "p1", id, "scheduled");
+    await env.DB.prepare("INSERT INTO hub_post_automations (variant_id, trigger_id) VALUES ('v1', 3)").run();
+    await ins("v2", "p2", id, "draft");
+    await ins("v3", "p2", other, "draft"); // another account's variant on the same post stays
+    await ins("v4", "p3", id, "failed");
+    const orig = adapters.facebook!.disconnect;
+    let revoked = 0;
+    adapters.facebook!.disconnect = async () => void revoked++;
+    try {
+      // Only unsent posts: the account row is deleted.
+      expect((await post(env, id, "disconnect")).status).toBe(303);
+      expect(await getAccount(env.DB, id)).toBeNull();
+      expect((await env.DB.prepare("SELECT id FROM hub_variants").all()).results).toEqual([{ id: "v3" }]);
+      expect((await env.DB.prepare("SELECT id FROM hub_posts ORDER BY id").all()).results).toEqual([{ id: "p2" }]);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM hub_post_automations").first()).toEqual({ n: 0 });
+
+      // A published variant: the row stays as history, without a token.
+      const id2 = await add(env, "default", "facebook", "Página", null);
+      await ins("v5", "p5", id2, "published");
+      await ins("v6", "p6", id2, "scheduled");
+      expect((await post(env, id2, "disconnect")).status).toBe(303);
+      expect(await getAccount(env.DB, id2)).toMatchObject({ status: "reconnect" });
+      expect(await env.DB.prepare("SELECT token_sealed FROM hub_accounts WHERE id = ?").bind(id2).first()).toEqual({ token_sealed: null });
+      expect((await env.DB.prepare("SELECT id FROM hub_variants WHERE account_id = ?").bind(id2).all()).results).toEqual([{ id: "v5" }]);
+      expect(revoked).toBe(2);
+      expect(await html(env)).toMatch(/Reconectar/);
+    } finally {
+      adapters.facebook!.disconnect = orig;
+    }
+  });
+
   it("disconnect without HUB_TOKEN_KEY just deletes", async () => {
     const env = makeEnv();
     const id = await add(env, "default", "linkedin", "Eu", null);

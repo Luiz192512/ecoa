@@ -15,8 +15,6 @@ export const LIMITS = {
     mentions: 20,
     image: { mimes: ["image/jpeg"], bytes: 8 * MB, minRatio: 4 / 5, maxRatio: 1.91 }, // JPEG only
     carousel: { min: 2, max: 10 },
-    // Carousel videos use the plain video spec: 3 s to 60 s, 100 MB.
-    carouselVideo: { mimes: ["video/mp4", "video/quicktime"], bytes: 100 * MB, minMs: 3_000, maxMs: 60_000 },
     // Reels: docs list 300 MB and 1 GB; 300 MB is the stricter.
     reel: { mimes: ["video/mp4", "video/quicktime"], bytes: 300 * MB, minMs: 3_000, maxMs: 15 * 60_000 },
     storyVideo: { mimes: ["video/mp4", "video/quicktime"], bytes: 100 * MB, minMs: 3_000, maxMs: 60_000 },
@@ -107,10 +105,12 @@ function instagram(v: PostVariant, media: MediaInfo[], out: string[]): void {
   if (kind === "carousel") {
     if (media.length < L.carousel.min || media.length > L.carousel.max)
       out.push(`Instagram: o carrossel precisa de ${L.carousel.min} a ${L.carousel.max} itens (tem ${media.length}).`);
-    media.forEach((m, i) => {
-      const label = `Instagram, item ${i + 1}`;
-      if (!image(m, label, true)) file(out, label, m, L.carouselVideo);
-    });
+    // instagram.ts creates the parent without waiting for video children, which Meta refuses while they process.
+    if (media.some((m) => !m.mime.startsWith("image/"))) {
+      out.push("Instagram: carrossel com vídeo ainda não é suportado pelo Ecoa; use só imagens ou publique o vídeo como reel.");
+      return;
+    }
+    media.forEach((m, i) => image(m, `Instagram, item ${i + 1}`, true));
     return;
   }
   if (media.length > 1) {

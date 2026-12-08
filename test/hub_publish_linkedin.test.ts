@@ -136,6 +136,23 @@ describe("linkedin.publish", () => {
     expect(body(posts[0]).commentary).toBe("Vídeo novo \\| com \\(parênteses\\) e acentuação: ção");
   });
 
+  it("reads media parts straight from R2 by range when the bucket is bound", async () => {
+    const gets: unknown[] = [];
+    const MEDIA = {
+      get: async (key: string, o?: { range: { offset: number; length: number } }) => (gets.push([key, o?.range]), { arrayBuffer: async () => new ArrayBuffer(o?.range.length ?? 10) }),
+    } as unknown as R2Bucket;
+    const calls = api((url) => {
+      if (url.endsWith("/rest/videos?action=initializeUpload"))
+        return json({ value: { video: "urn:li:video:V1", uploadInstructions: [{ uploadUrl: `${UPLOAD_HOST}/p0`, firstByte: 0, lastByte: 5 }, { uploadUrl: `${UPLOAD_HOST}/p1`, firstByte: 6, lastByte: 9 }] } });
+      if (url.startsWith(`${UPLOAD_HOST}/p`)) return new Response(null, { status: 200, headers: { etag: "e" } });
+      if (url.endsWith("action=finalizeUpload")) return new Response(null, { status: 200 });
+    });
+    const r = await linkedin.publish({ MEDIA } as HubEnv, variant("v", ["v"]), [media("v", "video/mp4", 10)], tokens);
+    expect(r.ok).toBe("pending");
+    expect(gets).toEqual([["v", { offset: 0, length: 6 }], ["v", { offset: 6, length: 4 }]]);
+    expect(calls.some((c) => c.url.startsWith(MEDIA_HOST))).toBe(false);
+  });
+
   it("reports a failed video processing as final", async () => {
     api((url) => (url.includes("/rest/videos/") ? json({ status: "PROCESSING_FAILED" }) : undefined));
     const r = await linkedin.status(env, "v|urn:li:video:V1|abc123|", tokens);
@@ -159,12 +176,31 @@ describe("linkedin publish errors", () => {
     expect((r as { error: string }).error).toContain("Reconectar a conta");
   });
 
-  it("429 and 5xx are retryable", async () => {
+  it("429 on the post and 5xx before it are retryable", async () => {
     failPost(429);
     expect(await linkedin.publish(env, variant("x"), [], tokens)).toMatchObject({ ok: false, retryable: true });
     vi.unstubAllGlobals();
-    failPost(503);
+    api((url) => (url.endsWith("/userinfo") ? json({}, 503) : undefined));
     expect(await linkedin.publish(env, variant("x"), [], tokens)).toMatchObject({ ok: false, retryable: true });
+  });
+
+  it("a 5xx or a lost answer on the post itself is never retried", async () => {
+    const unconfirmed = { ok: false, retryable: false, error: "LinkedIn: a rede não confirmou a publicação. Confira na rede antes de tentar de novo." };
+    failPost(503);
+    expect(await linkedin.publish(env, variant("x"), [], tokens)).toEqual(unconfirmed);
+    vi.unstubAllGlobals();
+    api((url) => {
+      if (url.endsWith("/rest/posts")) throw new TypeError("network down");
+    });
+    expect(await linkedin.publish(env, variant("x"), [], tokens)).toEqual(unconfirmed);
+  });
+
+  it("status(): any retryable failure creating the video post becomes final", async () => {
+    for (const status of [429, 503]) {
+      vi.unstubAllGlobals();
+      api((url) => (url.includes("/rest/videos/") ? json({ status: "AVAILABLE" }) : url.endsWith("/rest/posts") ? json({}, status) : undefined));
+      expect(await linkedin.status(env, "v|urn:li:video:V1|abc123|", tokens)).toMatchObject({ ok: false, retryable: false, error: expect.stringMatching(/não confirmou/) });
+    }
   });
 
   it("other 4xx is final and never echoes the token or LinkedIn's message", async () => {

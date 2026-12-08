@@ -6,7 +6,7 @@ import { getAccount, listAccounts, listWorkspaces, loadTokens, moveAccount } fro
 import { importKey } from "../crypto";
 import { adapters } from "../net";
 import type { OauthError } from "../oauth";
-import type { AccountStatus, HubEnv, Network, SocialAccount, Workspace } from "../types";
+import type { AccountStatus, HubEnv, Network, SocialAccount, TokenSet, Workspace } from "../types";
 
 const PATH = "/admin/hub/accounts";
 const DAY = 86_400_000;
@@ -147,15 +147,32 @@ export async function accountsPost(env: HubEnv, req: Request, id: string, action
     await moveAccount(env.DB, id, ws, Date.now());
   } else {
     if (a.dmEngine) return new Response("A conta de DMs é trocada em Configurações.", { status: 400 });
-    // Best effort at the network: a missing key, an unreadable token or a network error must not keep the row.
+    // A missing key or an unreadable token must not keep the row: then there is just nothing to revoke.
+    let tokens: TokenSet | null = null;
     try {
       const key = env.HUB_TOKEN_KEY ? await importKey(env.HUB_TOKEN_KEY) : null;
-      const tokens = key ? await loadTokens(env.DB, id, key) : null;
+      tokens = key ? await loadTokens(env.DB, id, key) : null;
+    } catch {
+      // ignored on purpose (see above)
+    }
+    // Posts that never went out go with the account. Published or in-flight ones keep it as history: the row stays,
+    // without its token, as "Reconectar" (and in-flight ones then fail as disconnected). D1 enforces the foreign keys.
+    const UNSENT = "account_id = ?1 AND status IN ('draft', 'scheduled', 'failed')";
+    const USED = "EXISTS (SELECT 1 FROM hub_variants WHERE account_id = ?1)";
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM hub_post_automations WHERE variant_id IN (SELECT id FROM hub_variants WHERE ${UNSENT})`).bind(id),
+      env.DB.prepare(`DELETE FROM hub_variants WHERE ${UNSENT}`).bind(id),
+      env.DB.prepare("DELETE FROM hub_posts WHERE status IN ('draft', 'scheduled', 'publishing', 'failed') AND NOT EXISTS (SELECT 1 FROM hub_variants v WHERE v.post_id = hub_posts.id)"),
+      env.DB.prepare(`UPDATE hub_accounts SET status = 'reconnect', token_sealed = NULL, updated_at = ?2 WHERE id = ?1 AND dm_engine = 0 AND ${USED}`).bind(id, now),
+      env.DB.prepare(`DELETE FROM hub_accounts WHERE id = ?1 AND dm_engine = 0 AND NOT ${USED}`).bind(id),
+    ]);
+    // Best effort at the network, only once the rows are settled: a network error never keeps the account connected.
+    try {
       if (tokens) await adapters[a.network]?.disconnect(env, tokens);
     } catch {
       // ignored on purpose (see above)
     }
-    await env.DB.prepare("DELETE FROM hub_accounts WHERE id = ? AND dm_engine = 0").bind(id).run();
   }
   return Response.redirect(new URL(PATH, req.url).toString(), 303);
 }

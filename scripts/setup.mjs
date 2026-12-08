@@ -296,6 +296,20 @@ function reason(out) {
 function accounts(out) {
   return [...out.matchAll(/│\s*(.+?)\s*│\s*([0-9a-f]{32})\s*│/g)].map((m) => ({ name: m[1], id: m[2] }));
 }
+// Ecoa's direct media uploads (R2_ACCOUNT_ID) need the account id even where wrangler doesn't: one account on the
+// login, or CLOUDFLARE_ACCOUNT_ID set. Without it the REPLACE marker stays and blocks deploys and updates.
+function ensureAccountId(c, whoami) {
+  if (c.cloudflare_account_id) return;
+  let id = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+  if (!id) {
+    const list = accounts(whoami ?? wrangler(["whoami"]).out);
+    if (list.length === 1) id = list[0].id;
+  }
+  if (!id) return;
+  c.cloudflare_account_id = id;
+  saveConfig(c);
+  build(c);
+}
 async function signIn(c) {
   let who = wrangler(["whoami"]);
   if (!who.ok || /not authenticated|not logged in/i.test(who.out)) {
@@ -309,11 +323,7 @@ async function signIn(c) {
   }
   ok("Signed in to Cloudflare");
   const list = accounts(who.out);
-  if (!c.cloudflare_account_id && list.length === 1) {
-    c.cloudflare_account_id = list[0].id; // Ecoa's direct media uploads need the account id
-    saveConfig(c);
-    build(c);
-  }
+  ensureAccountId(c, who.out);
   if (c.cloudflare_account_id || process.env.CLOUDFLARE_ACCOUNT_ID || list.length <= 1) return;
   // More than one Cloudflare account on this login: FewChat has to know which one to live in.
   const wanted = flag("account");
@@ -862,6 +872,7 @@ async function check() {
     info(fix);
   };
 
+  ensureAccountId(c);
   const left = placeholders();
   if (left.length) no("Setup isn't finished", "Run `npm run setup`: it continues where it stopped.");
   else ok(`Set up for @${c.instagram_handle}`);
@@ -956,6 +967,7 @@ async function update() {
   say(bold("📫 FewChat update"));
   const c = readConfig();
   build(c);
+  ensureAccountId(c);
   if (!c.url || !c.database_id || placeholders().length) throw fail("FewChat isn't set up yet in this folder. Run `npm run setup`.");
   step("Database");
   ensureQueue(c, "publish", "publish queue"); // added by Ecoa: older installs lack them
@@ -992,7 +1004,9 @@ try {
     else if (MODE === "check") await check();
     else if (MODE === "update") await update();
     else if (MODE === "preflight") {
-      build(readConfig());
+      const c = readConfig();
+      build(c);
+      ensureAccountId(c);
       const left = placeholders();
       if (left.length) throw fail(["Setup isn't finished, so nothing was deployed. Run `npm run setup`.", ...left.map((l) => `  ${l}`)]);
     } else throw fail(`Unknown command "${MODE}". Use: npm run setup, npm run check or npm run update.`);

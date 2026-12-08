@@ -108,7 +108,6 @@ describe("facebook publish", () => {
     const cases: [unknown, boolean, RegExp][] = [
       [metaError(4), true, /código 4/],
       [metaError(613), true, /código 613/],
-      [{ status: 503 }, true, /HTTP 503/],
       [metaError(190), false, /Reconectar a conta/],
       [metaError(200), false, /Reconectar a conta/],
       [metaError(100), false, /código 100/],
@@ -125,5 +124,33 @@ describe("facebook publish", () => {
       throw new TypeError("network down");
     });
     expect(await facebook.status(env, "video:1", tokens)).toMatchObject({ ok: false, retryable: true });
+  });
+
+  it("an ambiguous answer on the creating call is never retried; before it, it is", async () => {
+    const unconfirmed = { ok: false, retryable: false, error: "Facebook: a rede não confirmou a publicação. Confira na rede antes de tentar de novo." };
+    const finals: [string, MediaUrl[], Record<string, unknown>][] = [
+      ["POST /PAGE/feed", [], {}],
+      ["POST /PAGE/photos", [img(1)], {}],
+      ["POST /PAGE/videos", [vid], {}],
+    ];
+    for (const [key, media, options] of finals) {
+      for (const body of [{ status: 503 }, metaError(1), metaError(2)]) {
+        stub({ "GET /me": () => ({ id: "PAGE" }), [key]: () => body });
+        expect(await facebook.publish(env, variant(options), media, tokens)).toEqual(unconfirmed);
+      }
+      stub({ "GET /me": () => ({ id: "PAGE" }) }); // the creating call throws (no route)
+      expect(await facebook.publish(env, variant(options), media, tokens)).toEqual(unconfirmed);
+    }
+    stub({
+      "GET /me": () => ({ id: "PAGE" }),
+      "POST /PAGE/video_reels": (c) => (c.form.get("upload_phase") === "start" ? { video_id: "888" } : { status: 502 }),
+      "POST https://rupload.facebook.com/video-upload/888": () => ({ success: true }),
+    });
+    expect(await facebook.publish(env, variant({ kind: "reel" }), [vid], tokens)).toEqual(unconfirmed);
+    // Unpublished uploads and the Page lookup come before anything exists: still retryable.
+    stub({ "GET /me": () => ({ id: "PAGE" }), "POST /PAGE/photos": () => ({ status: 503 }) });
+    expect(await facebook.publish(env, variant(), [img(1), img(2)], tokens)).toMatchObject({ ok: false, retryable: true, error: expect.stringMatching(/HTTP 503/) });
+    stub({ "GET /me": () => metaError(2) });
+    expect(await facebook.publish(env, variant(), [], tokens)).toMatchObject({ ok: false, retryable: true });
   });
 });

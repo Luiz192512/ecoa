@@ -72,15 +72,22 @@ function refusal(status: number, err?: { code?: number }): Failure {
   return { ok: false, retryable: false, error: `O Facebook recusou a publicação (${code !== undefined ? `código ${code}` : `HTTP ${status}`}).` };
 }
 
-async function fb<T>(token: string, path: string, form?: Record<string, string>, base = GRAPH): Promise<T> {
+// The call that creates the post: a lost answer, a 5xx or Meta's "unknown error" (code 1/2) may still have posted, so
+// retrying could post twice. The owner checks the Page instead.
+const UNCONFIRMED: Failure = { ok: false, retryable: false, error: "Facebook: a rede não confirmou a publicação. Confira na rede antes de tentar de novo." };
+
+async function fb<T>(token: string, path: string, form?: Record<string, string>, final = false): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(`${base}${path}`, form ? { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: new URLSearchParams(form) } : bearer(token));
+    r = await fetch(`${GRAPH}${path}`, form ? { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: new URLSearchParams(form) } : bearer(token));
   } catch {
-    throw new Refused({ ok: false, retryable: true, error: "Sem conexão com o Facebook. Vamos tentar de novo." });
+    throw new Refused(final ? UNCONFIRMED : { ok: false, retryable: true, error: "Sem conexão com o Facebook. Vamos tentar de novo." });
   }
   const body = (await r.json().catch(() => ({}))) as T & { error?: { code?: number } };
-  if (!r.ok || body.error) throw new Refused(refusal(r.status, body.error));
+  if (!r.ok || body.error) {
+    const code = body.error?.code;
+    throw new Refused(final && (r.status >= 500 || code === 1 || code === 2) ? UNCONFIRMED : refusal(r.status, body.error));
+  }
   return body;
 }
 
@@ -108,15 +115,15 @@ async function publishPage(v: PostVariant, media: MediaUrl[], tokens: TokenSet):
     // Fixed origin instead of the returned upload_url, so the token only ever goes to Meta.
     const up = await fetch(`https://rupload.facebook.com/video-upload/v26.0/${video_id}`, { method: "POST", headers: { Authorization: `OAuth ${t}`, file_url: video.url } }).catch(() => null);
     if (!up?.ok) throw new Refused(up ? refusal(up.status, ((await up.json().catch(() => ({}))) as { error?: { code?: number } }).error) : { ok: false, retryable: true, error: "Sem conexão com o Facebook. Vamos tentar de novo." });
-    await fb(t, `/${page}/video_reels`, { upload_phase: "finish", video_id, video_state: "PUBLISHED", description: v.caption });
+    await fb(t, `/${page}/video_reels`, { upload_phase: "finish", video_id, video_state: "PUBLISHED", description: v.caption }, true);
     return { ok: "pending", remoteRef: `reel:${video_id}` };
   }
   if (video) {
-    const { id } = await fb<{ id: string }>(t, `/${page}/videos`, { file_url: video.url, description: v.caption });
+    const { id } = await fb<{ id: string }>(t, `/${page}/videos`, { file_url: video.url, description: v.caption }, true);
     return { ok: "pending", remoteRef: `video:${id}` };
   }
   if (media.length === 1) {
-    const p = await fb<{ id: string; post_id?: string }>(t, `/${page}/photos`, { url: media[0].url, caption: v.caption });
+    const p = await fb<{ id: string; post_id?: string }>(t, `/${page}/photos`, { url: media[0].url, caption: v.caption }, true);
     return done(t, p.post_id ?? p.id);
   }
   const form: Record<string, string> = { message: v.caption };
@@ -125,7 +132,7 @@ async function publishPage(v: PostVariant, media: MediaUrl[], tokens: TokenSet):
     const { id } = await fb<{ id: string }>(t, `/${page}/photos`, { url: m.url, published: "false" });
     form[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id });
   }
-  const { id } = await fb<{ id: string }>(t, `/${page}/feed`, form);
+  const { id } = await fb<{ id: string }>(t, `/${page}/feed`, form, true);
   return done(t, id);
 }
 
