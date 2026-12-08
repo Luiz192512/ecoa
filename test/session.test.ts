@@ -89,7 +89,7 @@ describe("log in with Instagram", () => {
     await db.setSetting(env.DB, "ig_account_id", OWNER);
     const ok = await loginFlow(env);
     expect(ok.status).toBe(303);
-    expect(ok.headers.get("Location")).toBe("https://x/admin/dashboard");
+    expect(ok.headers.get("Location")).toBe("https://x/admin/hub");
     expect(await hasSession(withCookie("/admin", cookieOf(ok)), env)).toBe(true);
     expect(await db.getSetting(env.DB, "ig_token")).toBe("long");
 
@@ -159,7 +159,7 @@ describe("password form", () => {
     const env = makeEnv();
     const ok = await worker.fetch(form("pw"), env, ctx);
     expect(ok.status).toBe(303);
-    expect(ok.headers.get("Location")).toBe("https://x/admin/dashboard");
+    expect(ok.headers.get("Location")).toBe("https://x/admin/hub");
     expect(await hasSession(withCookie("/admin", cookieOf(ok)), env)).toBe(true);
     const no = await worker.fetch(form("nope"), env, ctx);
     expect(no.status).toBe(403);

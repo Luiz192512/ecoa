@@ -229,7 +229,7 @@ async function handleAuth(req: Request, env: Env, pathname: string): Promise<Res
         await subscribe(token);
       }
       if (unified) await savePage(env, token, who);
-      const ok = new Response(null, { status: 303, headers: { Location: `${url.origin}/admin/dashboard`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
+      const ok = new Response(null, { status: 303, headers: { Location: `${url.origin}/admin/hub`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
       return withCleared(ok);
     }
     // Same account? Compared by the account id, which both logins share (ig_user_id is app-scoped under Instagram Login).
@@ -320,7 +320,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       // The password form: same 90-day cookie as Instagram login, so a phone signs in once.
       const pw = String((await req.formData().catch(() => null))?.get("password") ?? "");
       if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return loginPage("Wrong password.", req);
-      return new Response(null, { status: 303, headers: { Location: `${new URL(req.url).origin}/admin/dashboard`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
+      return new Response(null, { status: 303, headers: { Location: `${new URL(req.url).origin}/admin/hub`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
     }
     if (pathname === "/login") return (await role(req, env)) === "admin" ? Response.redirect(`${new URL(req.url).origin}/admin/dashboard`, 302) : loginPage(null, req);
     if (pathname === "/logout") return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": clearCookie } });
