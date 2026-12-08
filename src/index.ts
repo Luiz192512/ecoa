@@ -322,7 +322,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return loginPage("Wrong password.", req);
       return new Response(null, { status: 303, headers: { Location: `${new URL(req.url).origin}/admin/hub`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
     }
-    if (pathname === "/login") return (await role(req, env)) === "admin" ? Response.redirect(`${new URL(req.url).origin}/admin/dashboard`, 302) : loginPage(null, req);
+    if (pathname === "/login") return (await role(req, env)) === "admin" ? Response.redirect(`${new URL(req.url).origin}/admin/hub`, 302) : loginPage(null, req);
     if (pathname === "/logout") return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": clearCookie } });
     if ((pathname === "/deauthorize" || pathname === "/data-deletion") && req.method === "POST") return handleRevoke(req, env, pathname);
     const click = pathname.match(/^\/f\/(\d+)(?:\/([A-Za-z0-9_-]+))?$/);

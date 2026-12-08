@@ -88,6 +88,7 @@ describe("Início", () => {
     expect(out).toContain("+2,3%");
     expect(out).toContain("+0,6 p.p.");
     expect(out).toContain('role="img" aria-label="Alcance diário no Facebook');
+    expect(out).toContain('<th scope="col" title="soma do alcance de cada dia">Alcance somado</th>');
     expect(out).toContain("O LinkedIn não dá métricas de perfil pessoal");
     // DMs from dmMetrics for the range, with a link to the full DM page.
     expect(out).toContain("Mensagens diretas");

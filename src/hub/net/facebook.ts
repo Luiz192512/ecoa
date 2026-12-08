@@ -170,14 +170,21 @@ const POST_METRICS: [metric: string, key: string][] = [
 const DAY_MS = 86_400_000;
 const localDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ms));
 
-// Token problems end the run (the runner marks the account for reconnecting); anything else is that one read's loss.
-const isAuth = (code: number | undefined) => code !== undefined && (code === 190 || code === 102 || code === 10 || (code >= 200 && code < 300));
-async function read<T>(token: string, path: string): Promise<T | null> {
-  const r = await fetch(`${GRAPH}${path}`, bearer(token)).catch(() => null);
-  if (!r) return null;
-  const body = (await r.json().catch(() => ({}))) as T & { error?: { code?: number } };
-  if (isAuth(body.error?.code)) throw new Error(`auth: facebook refused the Page token (code ${body.error?.code})`);
-  return r.ok && !body.error ? body : null;
+// Token problems (190, 102, HTTP 401) end the run (the runner marks the account for reconnecting); a rate limit stops
+// every later read and keeps what was read; anything else (a permission code 10 or 200-299 included) is that one read's loss.
+const LIMIT_CODES = new Set([4, 17, 32, 613, 80001, 80002]);
+function reader(token: string) {
+  let limited = false;
+  return async <T>(path: string): Promise<T | null> => {
+    if (limited) return null;
+    const r = await fetch(`${GRAPH}${path}`, bearer(token)).catch(() => null);
+    if (!r) return null;
+    const body = (await r.json().catch(() => ({}))) as T & { error?: { code?: number } };
+    const code = body.error?.code;
+    if (code === 190 || code === 102 || r.status === 401) throw new Error(`auth: facebook refused the Page token (${code !== undefined ? `code ${code}` : `HTTP ${r.status}`})`);
+    if (code !== undefined && LIMIT_CODES.has(code)) limited = true;
+    return r.ok && !body.error ? body : null;
+  };
 }
 
 type Series = { data?: { values?: { value?: unknown; end_time?: string }[] }[] };
@@ -185,16 +192,16 @@ type PostFields = { reactions?: { summary?: { total_count?: number } }; comments
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 async function pageInsights(env: HubEnv, account: SocialAccount, tokens: TokenSet, since: number): Promise<InsightRow[]> {
-  const t = tokens.access;
+  const read = reader(tokens.access);
   const now = Date.now();
-  const page = tokens.extra?.pageId || (await read<{ id: string }>(t, "/me?fields=id"))?.id || account.externalId;
+  const page = tokens.extra?.pageId || (await read<{ id: string }>("/me?fields=id"))?.id || account.externalId;
   // Meta caps a day-period range at 93 days.
   const from = Math.max(since, now - 90 * DAY_MS);
   const range = `period=day&since=${Math.floor(from / 1000)}&until=${Math.floor(now / 1000)}`;
   const days = new Map<string, Record<string, number>>();
   const put = (day: string, key: string, v: number) => days.set(day, { ...days.get(day), [key]: v });
   for (const [metric, key] of PAGE_METRICS) {
-    const res = await read<Series>(t, `/${page}/insights?metric=${metric}&${range}`);
+    const res = await read<Series>(`/${page}/insights?metric=${metric}&${range}`);
     for (const { value, end_time } of res?.data?.[0]?.values ?? []) {
       const v = num(value);
       // end_time closes Meta's day (Pacific midnight); a day back lands inside that same day in Brasília.
@@ -203,7 +210,7 @@ async function pageInsights(env: HubEnv, account: SocialAccount, tokens: TokenSe
   }
   const today = localDay(now);
   if (![...days.values()].some((m) => "followers" in m)) {
-    const f = num((await read<{ followers_count?: number }>(t, `/${page}?fields=followers_count`))?.followers_count);
+    const f = num((await read<{ followers_count?: number }>(`/${page}?fields=followers_count`))?.followers_count);
     if (f !== undefined) put(today, "followers", f);
   }
   const first = localDay(from);
@@ -218,7 +225,7 @@ async function pageInsights(env: HubEnv, account: SocialAccount, tokens: TokenSe
   for (const v of results) {
     const id = encodeURIComponent(v.external_id);
     const metrics: Record<string, number> = {};
-    const p = await read<PostFields>(t, `/${id}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`);
+    const p = await read<PostFields>(`/${id}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`);
     const likes = num(p?.reactions?.summary?.total_count);
     const comments = num(p?.comments?.summary?.total_count);
     if (likes !== undefined) metrics.likes = likes;
@@ -226,7 +233,7 @@ async function pageInsights(env: HubEnv, account: SocialAccount, tokens: TokenSe
     // A post nobody shared has no shares field: zero, once the post itself was read.
     if (p) metrics.shares = num(p.shares?.count) ?? 0;
     for (const [metric, key] of POST_METRICS) {
-      const val = num((await read<Series>(t, `/${id}/insights?metric=${metric}&period=lifetime`))?.data?.[0]?.values?.[0]?.value);
+      const val = num((await read<Series>(`/${id}/insights?metric=${metric}&period=lifetime`))?.data?.[0]?.values?.[0]?.value);
       if (val !== undefined) metrics[key] = val;
     }
     if (Object.keys(metrics).length) rows.push({ kind: "post", refId: v.id, day: today, metrics });

@@ -91,9 +91,29 @@ describe("facebook insights", () => {
   it("throws auth: on an expired or revoked token, without the token", async () => {
     stub({ "/PAGE/insights?page_follows": () => err(190) });
     await expect(facebook.insights(env, account(), tokens, NOW - DAY)).rejects.toThrow(/^auth: .*code 190/);
-    stub({ "/PAGE/insights?page_follows": () => err(200) });
+    stub({ "/PAGE/insights?page_follows": () => err(102) });
     const e = await facebook.insights(env, account(), tokens, NOW - DAY).catch((x: Error) => x);
     expect((e as Error).message).toMatch(/^auth:/);
     expect((e as Error).message).not.toContain(PT);
+  });
+
+  it("a permission code (10, 200-299) only drops that metric", async () => {
+    stub({
+      "/PAGE/insights?page_follows": () => err(200),
+      "/PAGE/insights?page_media_view": () => err(10),
+      "/PAGE/insights?page_post_engagements": () => series([["2026-12-08T08:00:00+0000", 40]]),
+      "/PAGE_1": () => err(100),
+    });
+    expect(await facebook.insights(env, account(), tokens, NOW - DAY)).toEqual([{ kind: "account", refId: "a1", day: "2026-12-07", metrics: { engagements: 40 } }]);
+  });
+
+  it("a rate limit stops the run and returns what was read", async () => {
+    const calls = stub({
+      "/PAGE/insights?page_follows": () => series([["2026-12-08T08:00:00+0000", 100]]),
+      "/PAGE/insights?page_total_media_view_unique": () => err(80001),
+      "/PAGE/insights?page_media_view": () => series([["2026-12-08T08:00:00+0000", 500]]),
+    });
+    expect(await facebook.insights(env, account(), tokens, NOW - DAY)).toEqual([{ kind: "account", refId: "a1", day: "2026-12-07", metrics: { followers: 100 } }]);
+    expect(calls).toHaveLength(2);
   });
 });

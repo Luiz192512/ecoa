@@ -37,7 +37,7 @@ describe("hub analytics", () => {
     await day(db, "a", "2026-11-28", { reach: 1000 }); // before is Nov 29..30: outside both
     const k = await kpis(db, ["a", "b"], "2026-12-01", "2026-12-02");
     expect(k.now).toEqual({ followers: 160, reach: 35, views: null, engagements: 5, clicks: null, posts: 0, engagementRate: 5 / 35 });
-    expect(k.before).toEqual({ followers: 90, reach: 7, views: null, engagements: null, clicks: null, posts: 0, engagementRate: null });
+    expect(k.before).toEqual({ followers: 90, reach: 7, views: null, engagements: null, clicks: null, posts: 0, engagementRate: 0 });
   });
 
   it("counts posts by the local day across UTC midnight", async () => {
@@ -97,17 +97,20 @@ describe("hub analytics", () => {
     expect(grid.flat().filter((v) => v != null)).toHaveLength(1);
   });
 
-  it("exportCsv: BOM, CRLF, RFC 4180 quoting and accents", async () => {
+  it("exportCsv: BOM, CRLF, ';' separator, RFC 4180 quoting, accents and formula cells neutralized", async () => {
     const db = makeD1();
-    await account(db, "a", 'Café, "o melhor"');
+    await account(db, "a", 'Café; "o melhor"');
     await account(db, "b", "Ação", "linkedin");
+    await account(db, "c", "=HYPERLINK(1)");
     await day(db, "a", "2026-12-01", { followers: 10, reach: 5, views: 7, engagements: 1, clicks: 0 });
     await day(db, "b", "2026-12-01", { followers: 3 });
-    const csv = await exportCsv(db, ["a", "b"], "2026-12-01", "2026-12-01");
+    await day(db, "c", "2026-12-01", { followers: 1 });
+    const csv = await exportCsv(db, ["a", "b", "c"], "2026-12-01", "2026-12-01");
     expect(csv).toBe(
-      "﻿data,conta,rede,seguidores,alcance,visualizacoes,engajamento,cliques\r\n" +
-        "2026-12-01,Ação,linkedin,3,,,,\r\n" +
-        '2026-12-01,"Café, ""o melhor""",instagram,10,5,7,1,0\r\n',
+      "﻿data;conta;rede;seguidores;alcance;visualizacoes;engajamento;cliques\r\n" +
+        "2026-12-01;'=HYPERLINK(1);instagram;1;;;;\r\n" +
+        "2026-12-01;Ação;linkedin;3;;;;\r\n" +
+        '2026-12-01;"Café; ""o melhor""";instagram;10;5;7;1;0\r\n',
     );
   });
 
@@ -117,7 +120,7 @@ describe("hub analytics", () => {
     expect(k.now).toEqual({ followers: null, reach: null, views: null, engagements: null, clicks: null, posts: 0, engagementRate: null });
     expect(await topPosts(db, [], "2026-12-01", "2026-12-02", 5)).toEqual([]);
     expect((await bestTimes(db, [], "2026-12-01", "2026-12-02")).flat().every((v) => v === null)).toBe(true);
-    expect(await exportCsv(db, [], "2026-12-01", "2026-12-02")).toBe("﻿data,conta,rede,seguidores,alcance,visualizacoes,engajamento,cliques\r\n");
+    expect(await exportCsv(db, [], "2026-12-01", "2026-12-02")).toBe("﻿data;conta;rede;seguidores;alcance;visualizacoes;engajamento;cliques\r\n");
   });
 
   it("merges more than 90 account ids across chunks", async () => {

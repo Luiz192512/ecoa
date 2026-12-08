@@ -5,7 +5,8 @@ import { importKey } from "../src/hub/crypto";
 import { runInsights, saveInsights } from "../src/hub/insights";
 import { adapters } from "../src/hub/net";
 import type { HubEnv, Network, NetworkAdapter } from "../src/hub/types";
-import { getSetting } from "../src/db";
+import { getSetting, setSetting } from "../src/db";
+import { useMetaState } from "../src/meta";
 
 const SECRET = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)));
 const HOUR = 3_600_000;
@@ -28,6 +29,8 @@ afterEach(() => {
 async function add(env: HubEnv, network: Network, name: string) {
   return saveAccount(env.DB, "default", { network, externalId: name, name, avatarUrl: null, scopes: [], tokenExpiresAt: null }, { access: `tok-${name}`, expiresAt: null }, await importKey(SECRET), 1);
 }
+// Marks accounts as tried long ago, so they no longer count as never fetched.
+const seen = (env: HubEnv, ids: string[]) => setSetting(env.DB, "hub_insights_tried", JSON.stringify(Object.fromEntries(ids.map((id) => [id, 1]))));
 const accountRows = (env: HubEnv) => env.DB.prepare("SELECT * FROM hub_account_daily ORDER BY account_id, day").all<Record<string, unknown>>().then((r) => r.results);
 
 describe("saveInsights", () => {
@@ -68,19 +71,21 @@ describe("runInsights", () => {
     expect(await getSetting(env.DB, "hub_insights_at")).toBe(String(NOW + 6 * HOUR));
   });
 
-  it("looks back 28 days the first time, 3 days after, and stores the rows", async () => {
+  it("looks back 28 days until the stored days reach that far, then 3 days, and stores the rows", async () => {
     const env = makeEnv();
     const id = await add(env, "instagram", "@loja");
     const seen: number[] = [];
+    const days = ["2026-12-08", "2026-11-01"];
     stub("instagram", async (_e, acc, tokens, since) => {
       expect(tokens.access).toBe("tok-@loja");
       seen.push(since);
-      return [{ kind: "account", refId: acc.id, day: "2026-12-08", metrics: { reach: 1 } }];
+      return [{ kind: "account", refId: acc.id, day: days.shift() ?? "2026-12-09", metrics: { reach: 1 } }];
     });
     await runInsights(env, NOW);
     await runInsights(env, NOW + 7 * HOUR);
-    expect(seen).toEqual([NOW - 28 * DAY, NOW + 7 * HOUR - 3 * DAY]);
-    expect((await accountRows(env))[0]).toMatchObject({ account_id: id, reach: 1, updated_at: NOW + 7 * HOUR });
+    await runInsights(env, NOW + 14 * HOUR);
+    expect(seen).toEqual([NOW - 28 * DAY, NOW + 7 * HOUR - 28 * DAY, NOW + 14 * HOUR - 3 * DAY]);
+    expect((await accountRows(env))[0]).toMatchObject({ account_id: id, day: "2026-11-01", reach: 1, updated_at: NOW + 7 * HOUR });
   });
 
   it("an auth: error sends the account to reconnect; skips reconnect and tokenless accounts", async () => {
@@ -100,9 +105,8 @@ describe("runInsights", () => {
 
   it("an adapter not implemented yet is skipped once per run, the others still run", async () => {
     const env = makeEnv();
-    await add(env, "facebook", "pagina1");
-    await add(env, "facebook", "pagina2");
-    await add(env, "instagram", "@loja");
+    const ids = [await add(env, "facebook", "pagina1"), await add(env, "facebook", "pagina2"), await add(env, "instagram", "@loja")];
+    await seen(env, ids);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fb = stub("facebook", async () => {
       throw new Error("facebook: insights not implemented yet");
@@ -121,7 +125,8 @@ describe("runInsights", () => {
     const env = makeEnv();
     const ids: string[] = [];
     for (let i = 0; i < 7; i++) ids.push(await add(env, "linkedin", `perfil${i}`));
-    // two accounts already have data: the fresher one goes last
+    // every account was fetched before (else 2 a run); the two with data are the freshest, ids[0] the freshest of all
+    await seen(env, ids.slice(2));
     await saveInsights(env.DB, [{ kind: "account", refId: ids[0], day: "2026-12-01", metrics: { reach: 1 } }], NOW - HOUR);
     await saveInsights(env.DB, [{ kind: "account", refId: ids[1], day: "2026-12-01", metrics: { reach: 1 } }], NOW - 2 * HOUR);
     const order: string[] = [];
@@ -138,5 +143,56 @@ describe("runInsights", () => {
     // the 5 just tried go to the back: the 2 left over come first
     expect(order.slice(0, 2).sort()).toEqual([ids[1], ids[0]].sort());
     expect(order[0]).toBe(ids[1]);
+  });
+
+  it("while an account was never fetched, handles at most 2 accounts", async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 4; i++) await add(env, "linkedin", `perfil${i}`);
+    const li = stub("linkedin", async () => []);
+    await runInsights(env, NOW);
+    expect(li).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips the DM account while Meta's read budget is busy, the others still run", async () => {
+    const env = makeEnv();
+    await add(env, "instagram", "@loja");
+    await env.DB.prepare("INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, status, dm_engine, created_at, updated_at) VALUES ('dm','default','instagram','dm','dm','ok',1,0,0)").run();
+    const ig = stub("instagram", async () => []);
+    useMetaState(null, JSON.stringify({ ig: { until: NOW + HOUR, strikes: 1 } }), null);
+    try {
+      await runInsights(env, NOW);
+    } finally {
+      useMetaState(null, null, null);
+    }
+    expect(ig).toHaveBeenCalledTimes(1);
+    expect(ig.mock.calls[0][1].id).not.toBe("dm");
+    const tried = JSON.parse((await getSetting(env.DB, "hub_insights_tried"))!);
+    expect(tried.dm).toBeUndefined();
+  });
+
+  it("caps a run's fetches: calls past 300 are refused, no account starts past 250, fetch is restored", async () => {
+    const env = makeEnv();
+    const ids = [await add(env, "instagram", "@a"), await add(env, "instagram", "@b")];
+    await seen(env, ids);
+    let real = 0;
+    const fake = vi.fn(async () => (real++, new Response("{}")));
+    vi.stubGlobal("fetch", fake);
+    const refused: string[] = [];
+    const ig = stub("instagram", async () => {
+      for (let i = 0; i < 400; i++) await fetch("https://graph.facebook.com/x").catch((e: Error) => refused.push(e.message));
+      throw new Error("budget");
+    });
+    try {
+      await runInsights(env, NOW);
+      expect(globalThis.fetch).toBe(fake);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(ig).toHaveBeenCalledTimes(1);
+    expect(real).toBe(300);
+    expect(refused).toHaveLength(100);
+    expect(new Set(refused)).toEqual(new Set(["budget"]));
+    const { results } = await env.DB.prepare("SELECT status FROM hub_accounts").all<{ status: string }>();
+    expect(results.every((r) => r.status === "ok")).toBe(true);
   });
 });

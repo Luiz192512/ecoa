@@ -40,6 +40,17 @@ describe("Analytics", () => {
     expect(out).not.toContain("Exportar CSV");
   });
 
+  it("hides the best-times sentence when no slot had engagement", async () => {
+    const env = makeEnv();
+    await add(env, "facebook", "Página");
+    const g = grid();
+    g[1][10] = 0;
+    vi.mocked(bestTimes).mockResolvedValue(g);
+    const out = await html(env);
+    expect(out).toContain('<table class="hm"');
+    expect(out).not.toContain("Contorno");
+  });
+
   it("renders tabs, KPI band, chart, heatmap, top posts and the DM block, escaped", async () => {
     const env = makeEnv();
     await setSetting(env.DB, "ig_account_id", "999");
@@ -60,7 +71,8 @@ describe("Analytics", () => {
     expect(out).toContain("@minha&#60;loja&#62;");
     expect(out).not.toContain("<loja>");
     expect(out).toContain("Limitado pela rede");
-    for (const l of ["Seguidores", "Alcance", "Visualizações", "Engajamento", "Cliques no link", "Posts"]) expect(out).toContain(`<span class="lbl">${l}</span>`);
+    for (const l of ["Seguidores", "Visualizações", "Engajamento", "Cliques no link", "Posts"]) expect(out).toContain(`<span class="lbl">${l}</span>`);
+    expect(out).toContain('<span title="soma do alcance de cada dia">Alcance somado</span>');
     expect(out).toContain("1.026");
     expect(out).toContain("4,8%");
     expect(out).toContain("−17,5%"); // reach 41.230 vs 50.000
@@ -73,6 +85,7 @@ describe("Analytics", () => {
     expect(out.match(/class="top"/g)).toHaveLength(3);
     expect(out).toContain("12,5<span class=\"sr\">, melhor horário");
     expect(out).toContain("qui 18h, qua 12h, seg 09h");
+    expect(out).toContain("Contorno = os 3 melhores horários");
     // Top posts: caption escaped, only https links.
     expect(out).toContain("Coado &#60;na&#62; V60");
     expect(out).toContain('href="https://instagram.com/p/x"');

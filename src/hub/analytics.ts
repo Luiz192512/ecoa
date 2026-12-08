@@ -117,7 +117,7 @@ function kpisOf(rows: AccountDay[], posts: number): Kpis {
     engagements,
     clicks: sum(rows.map((r) => r.clicks)),
     posts,
-    engagementRate: reach && engagements ? engagements / reach : null,
+    engagementRate: reach ? (engagements ?? 0) / reach : null,
   };
 }
 
@@ -181,13 +181,15 @@ export async function bestTimes(db: D1Database, accountIds: string[], from: stri
   return total.map((row, wd) => row.map((t, h) => (count[wd][h] ? t / count[wd][h] : null)));
 }
 
-// RFC 4180: quote a field holding a comma, quote or line break, doubling its quotes.
+// RFC 4180 with Brazilian Excel's ";": quote a field holding a separator, quote or line break, doubling its quotes. A
+// cell starting with = + - @ tab or CR gets a leading ' so a spreadsheet never runs it as a formula.
 const csvField = (v: unknown) => {
-  const s = v == null ? "" : String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const raw = v == null ? "" : String(v);
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-// CSV (comma separated, header row, UTF-8 with BOM for Excel) of the daily account rows in range.
+// CSV (";" separated, header row, UTF-8 with BOM for Excel) of the daily account rows in range.
 export async function exportCsv(db: D1Database, accountIds: string[], from: string, to: string): Promise<string> {
   const rows = await inChunks<AccountDay & { name: string; network: string }>(
     db,
@@ -200,8 +202,8 @@ export async function exportCsv(db: D1Database, accountIds: string[], from: stri
   );
   rows.sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name) || a.account_id.localeCompare(b.account_id));
   const lines = [
-    "data,conta,rede,seguidores,alcance,visualizacoes,engajamento,cliques",
-    ...rows.map((r) => [r.day, r.name, r.network, r.followers, r.reach, r.views, r.engagements, r.clicks].map(csvField).join(",")),
+    "data;conta;rede;seguidores;alcance;visualizacoes;engajamento;cliques",
+    ...rows.map((r) => [r.day, r.name, r.network, r.followers, r.reach, r.views, r.engagements, r.clicks].map(csvField).join(";")),
   ];
   return "﻿" + lines.map((l) => l + "\r\n").join("");
 }

@@ -253,7 +253,7 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
       rows.push({ a, k, cur, prev });
     }
     const noData = rows.every((r) => r.a.network === "linkedin" || r.cur.every((d) => d.reach === null && d.views === null && d.followers === null));
-    perf = `<div class="box"><table class="ht" style="min-width:680px"><thead><tr><th scope="col">Rede</th><th scope="col">Seguidores</th><th scope="col">Alcance</th><th scope="col">Visualizações</th><th scope="col">Engajamento</th><th scope="col">Alcance por dia</th></tr></thead><tbody>${rows
+    perf = `<div class="box"><table class="ht" style="min-width:680px"><thead><tr><th scope="col">Rede</th><th scope="col">Seguidores</th><th scope="col" title="soma do alcance de cada dia">Alcance somado</th><th scope="col">Visualizações</th><th scope="col">Engajamento</th><th scope="col">Alcance por dia</th></tr></thead><tbody>${rows
       .map((r) => perfRow(r, p))
       .join("")}</tbody></table></div><div class="lgd2"><span><i></i>Este período (cor da rede)</span><span><i class="pv"></i>Período anterior</span><span>Engajamento compara em pontos percentuais (p.p.)</span></div>${
       noData ? `<p class="sub" style="margin-top:8px">Os números aparecem algumas horas depois de conectar a conta.</p>` : ""

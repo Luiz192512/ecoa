@@ -71,6 +71,8 @@ describe("log in with Instagram", () => {
     expect(await hasSession(withCookie("/admin/dashboard", c.replace(/.$/, (x) => (x === "0" ? "1" : "0"))), env)).toBe(false);
     expect(await hasSession(withCookie("/admin/dashboard", c), env, Date.now() + 91 * 24 * 3600 * 1000)).toBe(false);
     expect((await worker.fetch(withCookie("/admin/dashboard", c), env, ctx)).status).toBe(200);
+    // Already signed in: /login goes to Início.
+    expect((await worker.fetch(withCookie("/login", c), env, ctx)).headers.get("Location")).toBe("https://x/admin/hub");
   });
 
   it("sends a visitor with no credentials to the login page; the password path still works", async () => {

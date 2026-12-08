@@ -68,7 +68,7 @@ function heatmap(grid: (number | null)[][]): string {
   });
   return `<div class="box"><table class="hm" aria-label="Engajamentos médios por post, por dia da semana e hora (horário de Brasília)"><thead><tr><th scope="col"><span class="sr">Dia</span></th>${hs
     .map((h) => `<th scope="col">${hh(h)}</th>`)
-    .join("")}</tr></thead><tbody>${rows}</tbody></table></div><p class="sub" style="margin-top:10px">Contorno = ${tops.length === 1 ? "o melhor horário" : `os ${tops.length} melhores horários`}: ${tops.join(", ")}. Quanto mais azul, mais engajamento.</p>`;
+    .join("")}</tr></thead><tbody>${rows}</tbody></table></div><p class="sub" style="margin-top:10px">${tops.length ? `Contorno = ${tops.length === 1 ? "o melhor horário" : `os ${tops.length} melhores horários`}: ${tops.join(", ")}. ` : ""}Quanto mais azul, mais engajamento.</p>`;
 }
 
 export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promise<Response> {
@@ -122,7 +122,7 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
 
     const band = `<div class="stats" role="group" aria-label="Números do período">${[
       tile("Seguidores", num(now.followers), delta(now.followers, before.followers, "count")),
-      tile("Alcance", num(now.reach), delta(now.reach, before.reach, "count")),
+      tile('<span title="soma do alcance de cada dia">Alcance somado</span>', num(now.reach), delta(now.reach, before.reach, "count")),
       tile("Visualizações", num(now.views), delta(now.views, before.views, "count")),
       tile("Engajamento", pct(now.engagementRate), delta(now.engagementRate, before.engagementRate, "rate")),
       tile("Cliques no link", num(now.clicks), delta(now.clicks, before.clicks, "count")),
