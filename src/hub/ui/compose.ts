@@ -18,7 +18,7 @@ export const LIMIT: Record<Network, number> = { instagram: 2200, facebook: 63206
 // options.kind per network; anything else from the browser is dropped.
 const FORMATS: Record<Network, [string, string][]> = {
   instagram: [["feed", "Feed"], ["reel", "Reel"], ["story", "Story"], ["carousel", "Carrossel"]],
-  facebook: [["post", "Post"], ["reel", "Reel"]],
+  facebook: [["feed", "Post"], ["reel", "Reel"]],
   linkedin: [],
 };
 // Hard caps before anything reaches savePost: the largest network limit, and sane list sizes.

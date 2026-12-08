@@ -123,7 +123,7 @@ describe("composer page", () => {
 });
 
 describe("composePost", () => {
-  const good = (over: Record<string, unknown> = {}) => ({ workspaceId: "default", scheduledAt: null, variants: [{ accountId: "fb1", caption: "Oi", mediaKeys: ["default/a.jpg"], options: { kind: "post" } }], ...over });
+  const good = (over: Record<string, unknown> = {}) => ({ workspaceId: "default", scheduledAt: null, variants: [{ accountId: "fb1", caption: "Oi", mediaKeys: ["default/a.jpg"], options: { kind: "feed" } }], ...over });
 
   it("refuses bad JSON and bad shapes", async () => {
     const env = makeEnv();
