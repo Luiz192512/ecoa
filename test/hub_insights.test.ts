@@ -59,19 +59,19 @@ describe("saveInsights", () => {
 });
 
 describe("runInsights", () => {
-  it("respects the 6-hour gate", async () => {
+  it("respects the hourly gate", async () => {
     const env = makeEnv();
     await add(env, "instagram", "@loja");
     const spy = stub("instagram", async () => []);
     await runInsights(env, NOW);
-    await runInsights(env, NOW + 5 * HOUR);
+    await runInsights(env, NOW + 59 * 60_000);
     expect(spy).toHaveBeenCalledTimes(1);
-    await runInsights(env, NOW + 6 * HOUR);
+    await runInsights(env, NOW + HOUR);
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(await getSetting(env.DB, "hub_insights_at")).toBe(String(NOW + 6 * HOUR));
+    expect(await getSetting(env.DB, "hub_insights_at")).toBe(String(NOW + HOUR));
   });
 
-  it("looks back 28 days until the stored days reach that far, then 3 days, and stores the rows", async () => {
+  it("looks back 28 days until the stored days reach that far, then 3 days every 6 hours and 2 days in between, and stores the rows", async () => {
     const env = makeEnv();
     const id = await add(env, "instagram", "@loja");
     const seen: number[] = [];
@@ -83,8 +83,9 @@ describe("runInsights", () => {
     });
     await runInsights(env, NOW);
     await runInsights(env, NOW + 7 * HOUR);
-    await runInsights(env, NOW + 14 * HOUR);
-    expect(seen).toEqual([NOW - 28 * DAY, NOW + 7 * HOUR - 28 * DAY, NOW + 14 * HOUR - 3 * DAY]);
+    await runInsights(env, NOW + 14 * HOUR); // full run: 6 hours since the last one
+    await runInsights(env, NOW + 15 * HOUR); // hourly light run
+    expect(seen).toEqual([NOW - 28 * DAY, NOW + 7 * HOUR - 28 * DAY, NOW + 14 * HOUR - 3 * DAY, NOW + 15 * HOUR - 2 * DAY]);
     expect((await accountRows(env))[0]).toMatchObject({ account_id: id, day: "2026-11-01", reach: 1, updated_at: NOW + 7 * HOUR });
   });
 

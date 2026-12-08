@@ -12,7 +12,8 @@ import type { HubEnv, InsightRow, Network } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const GATE_MS = 6 * HOUR;
+const GATE_MS = HOUR; // light run: today and yesterday, plus recent posts
+const FULL_MS = 6 * HOUR; // full run: the last 3 days, which networks keep revising
 const PER_RUN = 5;
 const FIRST_PER_RUN = 2;
 const FETCH_SOFT = 250; // no new account once this run made this many calls
@@ -38,12 +39,14 @@ export async function saveInsights(db: D1Database, rows: InsightRow[], now: numb
   for (let i = 0; i < stmts.length; i += CHUNK) await db.batch(stmts.slice(i, i + CHUNK));
 }
 
-// Cron, every minute: does real work at most every 6 hours (settings gate), a few accounts per run, one at a time,
-// skipping accounts in 'reconnect'. An account whose stored days don't reach 28 days back looks back 28 days, later
-// runs 3 days (networks revise recent numbers). Outbound calls are capped per run (FETCH_SOFT / FETCH_HARD).
+// Cron, every minute: does real work at most every hour (settings gate), a few accounts per run, one at a time,
+// skipping accounts in 'reconnect'. An account whose stored days don't reach 28 days back looks back 28 days; otherwise
+// every 6 hours a run looks back 3 days (networks revise recent numbers) and the hourly runs in between 2 days. Outbound calls are capped per run (FETCH_SOFT / FETCH_HARD).
 export async function runInsights(env: HubEnv, now: number): Promise<void> {
   if (now - Number((await getSetting(env.DB, "hub_insights_at")) ?? 0) < GATE_MS) return;
   await setSetting(env.DB, "hub_insights_at", String(now));
+  const fullRun = now - Number((await getSetting(env.DB, "hub_insights_full_at")) ?? 0) >= FULL_MS;
+  if (fullRun) await setSetting(env.DB, "hub_insights_full_at", String(now));
 
   const { results } = await env.DB.prepare(
     `SELECT a.id, a.network, a.dm_engine, d.u, d.oldest FROM hub_accounts a
@@ -84,7 +87,7 @@ export async function runInsights(env: HubEnv, now: number): Promise<void> {
         try {
           const [tokens, account] = [await loadTokens(env.DB, r.id, key), await getAccount(env.DB, r.id)];
           if (!tokens || !account) continue;
-          const since = now - (!r.oldest || r.oldest > full ? 28 : 3) * DAY;
+          const since = now - (!r.oldest || r.oldest > full ? 28 : fullRun ? 3 : 2) * DAY;
           await saveInsights(env.DB, await adapter.insights(env, account, tokens, since), now);
         } catch (e) {
           const msg = String((e as Error)?.message ?? e);
