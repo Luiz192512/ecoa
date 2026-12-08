@@ -3,13 +3,9 @@
 // and every Instagram professional account linked to those Pages (published through the Page's token).
 // Publish/status in Phase 3 (below), insights in Phase 4.
 import { authorizeUrl } from "../../meta";
-import type { AccountDraft, HubEnv, MediaUrl, NetworkAdapter, PublishResult, PostVariant, TokenSet } from "../types";
+import type { AccountDraft, HubEnv, InsightRow, MediaUrl, NetworkAdapter, PublishResult, PostVariant, SocialAccount, TokenSet } from "../types";
 
 const GRAPH = "https://graph.facebook.com/v26.0";
-
-const later = (what: string) => () => {
-  throw new Error(`facebook: ${what} not implemented yet`);
-};
 
 // Same app choice as src/index.ts: an install still on Instagram Login names its Meta app in META_UNIFIED_APP_*.
 const app = (env: HubEnv) => ({ id: env.META_UNIFIED_APP_ID || env.META_IG_APP_ID, secret: env.META_UNIFIED_APP_SECRET || env.META_APP_SECRET });
@@ -153,6 +149,91 @@ async function videoStatus(remoteRef: string, tokens: TokenSet): Promise<Publish
   return { ok: true, externalId: s.post_id ?? m[2], url: abs(s.permalink_url, m[2]) };
 }
 
+// ---- Insights (Phase 4) ----
+// Metrics per the Page Insights reference and the Graph API changelog (as known on 2026-12-08, not re-fetched):
+//   https://developers.facebook.com/docs/graph-api/reference/insights
+//   https://developers.facebook.com/docs/graph-api/changelog/version24.0 (2025-11: page_impressions*, page_fans*,
+//   post_impressions* deprecated for the *_media_view metrics and page_follows; more retired 2026-06)
+// Each metric is its own call: one refused metric (code 100) fails a whole multi-metric request, and Meta keeps
+// retiring them, so a refusal drops that metric for this run and keeps the rest. No non-deprecated Page click metric
+// is known, so clicks is not asked for.
+const PAGE_METRICS: [metric: string, key: string][] = [
+  ["page_follows", "followers"],
+  ["page_total_media_view_unique", "reach"],
+  ["page_media_view", "views"],
+  ["page_post_engagements", "engagements"],
+];
+const POST_METRICS: [metric: string, key: string][] = [
+  ["post_media_view", "views"],
+  ["post_total_media_view_unique", "reach"],
+];
+const DAY_MS = 86_400_000;
+const localDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ms));
+
+// Token problems end the run (the runner marks the account for reconnecting); anything else is that one read's loss.
+const isAuth = (code: number | undefined) => code !== undefined && (code === 190 || code === 102 || code === 10 || (code >= 200 && code < 300));
+async function read<T>(token: string, path: string): Promise<T | null> {
+  const r = await fetch(`${GRAPH}${path}`, bearer(token)).catch(() => null);
+  if (!r) return null;
+  const body = (await r.json().catch(() => ({}))) as T & { error?: { code?: number } };
+  if (isAuth(body.error?.code)) throw new Error(`auth: facebook refused the Page token (code ${body.error?.code})`);
+  return r.ok && !body.error ? body : null;
+}
+
+type Series = { data?: { values?: { value?: unknown; end_time?: string }[] }[] };
+type PostFields = { reactions?: { summary?: { total_count?: number } }; comments?: { summary?: { total_count?: number } }; shares?: { count?: number } };
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+async function pageInsights(env: HubEnv, account: SocialAccount, tokens: TokenSet, since: number): Promise<InsightRow[]> {
+  const t = tokens.access;
+  const now = Date.now();
+  const page = tokens.extra?.pageId || (await read<{ id: string }>(t, "/me?fields=id"))?.id || account.externalId;
+  // Meta caps a day-period range at 93 days.
+  const from = Math.max(since, now - 90 * DAY_MS);
+  const range = `period=day&since=${Math.floor(from / 1000)}&until=${Math.floor(now / 1000)}`;
+  const days = new Map<string, Record<string, number>>();
+  const put = (day: string, key: string, v: number) => days.set(day, { ...days.get(day), [key]: v });
+  for (const [metric, key] of PAGE_METRICS) {
+    const res = await read<Series>(t, `/${page}/insights?metric=${metric}&${range}`);
+    for (const { value, end_time } of res?.data?.[0]?.values ?? []) {
+      const v = num(value);
+      // end_time closes Meta's day (Pacific midnight); a day back lands inside that same day in Brasília.
+      if (v !== undefined && end_time) put(localDay(Date.parse(end_time) - DAY_MS), key, v);
+    }
+  }
+  const today = localDay(now);
+  if (![...days.values()].some((m) => "followers" in m)) {
+    const f = num((await read<{ followers_count?: number }>(t, `/${page}?fields=followers_count`))?.followers_count);
+    if (f !== undefined) put(today, "followers", f);
+  }
+  const first = localDay(from);
+  const rows: InsightRow[] = [...days].filter(([day]) => day >= first).map(([day, metrics]) => ({ kind: "account", refId: account.id, day, metrics }));
+
+  // Posts: lifetime totals, stored as today's snapshot.
+  const { results } = await env.DB.prepare(
+    "SELECT id, external_id FROM hub_variants WHERE account_id = ? AND status = 'published' AND external_id IS NOT NULL AND published_at >= ?",
+  )
+    .bind(account.id, since - 7 * DAY_MS)
+    .all<{ id: string; external_id: string }>();
+  for (const v of results) {
+    const id = encodeURIComponent(v.external_id);
+    const metrics: Record<string, number> = {};
+    const p = await read<PostFields>(t, `/${id}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`);
+    const likes = num(p?.reactions?.summary?.total_count);
+    const comments = num(p?.comments?.summary?.total_count);
+    if (likes !== undefined) metrics.likes = likes;
+    if (comments !== undefined) metrics.comments = comments;
+    // A post nobody shared has no shares field: zero, once the post itself was read.
+    if (p) metrics.shares = num(p.shares?.count) ?? 0;
+    for (const [metric, key] of POST_METRICS) {
+      const val = num((await read<Series>(t, `/${id}/insights?metric=${metric}&period=lifetime`))?.data?.[0]?.values?.[0]?.value);
+      if (val !== undefined) metrics[key] = val;
+    }
+    if (Object.keys(metrics).length) rows.push({ kind: "post", refId: v.id, day: today, metrics });
+  }
+  return rows;
+}
+
 const settle = async (run: () => Promise<PublishResult>): Promise<PublishResult> => {
   try {
     return await run();
@@ -238,5 +319,5 @@ export const facebook: NetworkAdapter = {
 
   publish: (_env, v, media, tokens) => settle(() => publishPage(v, media, tokens)),
   status: (_env, remoteRef, tokens) => settle(() => videoStatus(remoteRef, tokens)),
-  insights: later("insights"),
+  insights: (env, account, tokens, since) => pageInsights(env, account, tokens, since),
 };
