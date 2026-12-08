@@ -73,6 +73,21 @@ describe("hub accounts", () => {
     expect((await loadTokens(db, acc.id, null))?.access).toBe("IGtok");
     expect(await listAccounts(db)).toHaveLength(1);
   });
+
+  it("publishes from the DM account with the Hub's own sealed token once it was connected through the Hub login", async () => {
+    const db = makeD1();
+    const key = await importKey(SECRET);
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('ig_account_id', '178')"),
+      db.prepare("INSERT INTO settings (key, value) VALUES ('ig_token', 'EAdm')"),
+    ]);
+    await ensureDmAccount(db, "me", 1);
+    const draft = { network: "instagram" as const, externalId: "178", name: "@me", avatarUrl: null, scopes: ["instagram_content_publish"], tokenExpiresAt: null };
+    const id = await saveAccount(db, "default", draft, { access: "EApub", expiresAt: null, extra: { pageId: "9" } }, key, 2);
+    expect((await getAccount(db, id))?.dmEngine).toBe(true);
+    expect(await loadTokens(db, id, key)).toMatchObject({ access: "EApub", extra: { pageId: "9" } });
+    expect((await loadTokens(db, id, null))?.access).toBe("EAdm"); // no key: FewChat's token
+  });
 });
 
 describe("sealed tokens are bound to their account", () => {

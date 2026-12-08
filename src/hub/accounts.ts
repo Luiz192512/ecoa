@@ -85,10 +85,13 @@ export async function moveAccount(db: D1Database, id: string, workspaceId: strin
   await db.prepare("UPDATE hub_accounts SET workspace_id = ?, updated_at = ? WHERE id = ?").bind(workspaceId, now, id).run();
 }
 
-// The DM account's token is FewChat's own (settings), never a sealed copy that could go stale after FewChat refreshes it.
+// The tokens the Hub publishes with. The DM account uses its own sealed token when the owner connected it through the
+// Hub's publishing login (FewChat's DM login usually lacks the publish permission); otherwise FewChat's (settings).
+// FewChat itself never reads this: its DMs keep settings.ig_token.
 export async function loadTokens(db: D1Database, id: string, key: CryptoKey | null): Promise<TokenSet | null> {
   const r = await db.prepare("SELECT dm_engine, token_sealed, token_expires_at FROM hub_accounts WHERE id = ?").bind(id).first<{ dm_engine: number; token_sealed: string | null; token_expires_at: number | null }>();
   if (!r) return null;
+  if (r.dm_engine === 1 && r.token_sealed && key) return JSON.parse(await open(r.token_sealed, key, id)) as TokenSet;
   if (r.dm_engine === 1) {
     const access = await getSetting(db, "ig_token");
     if (!access) return null;
