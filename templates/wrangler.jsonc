@@ -12,9 +12,18 @@
   // Autopilot sends run here: typing pauses outlast the ~30s a webhook's waitUntil gets, a queue job has minutes.
   // `npm run setup` creates the queue.
   "queues": {
-    "producers": [{ "binding": "SEND_QUEUE", "queue": "fewchat-send" }],
-    "consumers": [{ "queue": "fewchat-send", "max_batch_size": 10, "max_batch_timeout": 1 }]
+    "producers": [
+      { "binding": "SEND_QUEUE", "queue": "fewchat-send" },
+      // Ecoa: one message per post variant to publish (src/hub/publish.ts).
+      { "binding": "PUBLISH_QUEUE", "queue": "fewchat-publish" }
+    ],
+    "consumers": [
+      { "queue": "fewchat-send", "max_batch_size": 10, "max_batch_timeout": 1 },
+      { "queue": "fewchat-publish", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 3 }
+    ]
   },
+  // Ecoa: the photos and videos you post. `npm run setup` creates the bucket; networks fetch them through signed links.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "fewchat-media" }],
   // Real-time Inbox: one Durable Object holds the open tabs' WebSockets and gets pinged on every change (src/live.ts).
   "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }],
@@ -36,9 +45,13 @@
     "META_IG_APP_ID": "REPLACE_INSTAGRAM_APP_ID",
     // Unified login only: the login configuration's id (API setup with Unified login → Configure your app). Empty = the
     // older Instagram login. Setup fills it in.
-    "META_LOGIN_CONFIG_ID": ""
+    "META_LOGIN_CONFIG_ID": "",
+    // Ecoa: the Cloudflare account that holds the media bucket, for direct browser uploads to R2 (src/hub/media.ts).
+    // Setup fills it in.
+    "R2_ACCOUNT_ID": "REPLACE_CLOUDFLARE_ACCOUNT_ID"
   }
   // Passwords and keys never go in this file. They live in .env, and `npm run setup` stores them encrypted in the
   // Worker: INBOUND_SECRET, ADMIN_PASSWORD, META_VERIFY_TOKEN, META_APP_SECRET (the App secret; an older app's Instagram app secret); optional
-  // ANTHROPIC_API_KEY (the AI, reading photos), ALERT_TOPIC, SKOOL_AUTH_TOKEN, REVIEW_PASSWORD, MANYCHAT_API_KEY.
+  // ANTHROPIC_API_KEY (the AI, reading photos), ALERT_TOPIC, SKOOL_AUTH_TOKEN, REVIEW_PASSWORD, MANYCHAT_API_KEY;
+  // Ecoa: HUB_TOKEN_KEY, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, INSTAGRAM_APP_SECRET, LINKEDIN_CLIENT_SECRET.
 }

@@ -196,7 +196,7 @@ function setEnv(key, value) {
 }
 const SECRET_NAMES = ["INBOUND_SECRET", "ADMIN_PASSWORD", "META_VERIFY_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "REVIEW_PASSWORD", "SKOOL_AUTH_TOKEN", "ALERT_TOPIC", "MANYCHAT_API_KEY",
   // Ecoa hub: the ids ride along with the secrets so one .env line is all each needs.
-  "HUB_TOKEN_KEY", "META_HUB_LOGIN_CONFIG_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"];
+  "HUB_TOKEN_KEY", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "META_HUB_LOGIN_CONFIG_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"];
 const hex = (bytes) => randomBytes(bytes).toString("hex");
 // A password a person can read and type: four groups, no look-alike characters.
 function password() {
@@ -220,7 +220,10 @@ function build(c) {
   w = w
     .replace('"name": "fewchat"', `"name": ${ts(name)}${c.cloudflare_account_id ? `,\n  "account_id": ${ts(c.cloudflare_account_id)}` : ""}`)
     .replace('"database_name": "fewchat"', `"database_name": ${ts(name)}`)
-    .replaceAll('"queue": "fewchat-send"', `"queue": ${ts(`${name}-send`)}`);
+    .replaceAll('"queue": "fewchat-send"', `"queue": ${ts(`${name}-send`)}`)
+    .replaceAll('"queue": "fewchat-publish"', `"queue": ${ts(`${name}-publish`)}`)
+    .replace('"bucket_name": "fewchat-media"', `"bucket_name": ${ts(`${name}-media`)}`);
+  if (c.cloudflare_account_id) w = w.replace("REPLACE_CLOUDFLARE_ACCOUNT_ID", c.cloudflare_account_id);
   if (c.database_id) w = w.replace("REPLACE_D1_DATABASE_ID", c.database_id);
   if (c.instagram_app_id) w = w.replace("REPLACE_INSTAGRAM_APP_ID", c.instagram_app_id);
   if (c.login === "unified") w = w.replace('"META_LOGIN_CONFIG_ID": ""', `"META_LOGIN_CONFIG_ID": ${ts(c.login_config_id || "REPLACE_LOGIN_CONFIG_ID")}`);
@@ -305,6 +308,11 @@ async function signIn(c) {
   }
   ok("Signed in to Cloudflare");
   const list = accounts(who.out);
+  if (!c.cloudflare_account_id && list.length === 1) {
+    c.cloudflare_account_id = list[0].id; // Ecoa's direct media uploads need the account id
+    saveConfig(c);
+    build(c);
+  }
   if (c.cloudflare_account_id || process.env.CLOUDFLARE_ACCOUNT_ID || list.length <= 1) return;
   // More than one Cloudflare account on this login: FewChat has to know which one to live in.
   const wanted = flag("account");
@@ -353,14 +361,36 @@ function ensureDatabase(c) {
   c.database_id = created.uuid;
   ok(`Created your database "${name}"`);
 }
-function ensureQueue(c) {
+// Ecoa's media bucket. R2 has to be switched on once per Cloudflare account (dash.cloudflare.com → R2); it's free up to 10 GB.
+// The browser uploads straight to it (big videos don't fit through a Worker), so it needs CORS for the Worker's address.
+function ensureMediaBucket(c) {
   if (LOCAL) return;
-  const name = `${c.worker_name}-send`;
+  const name = `${c.worker_name}-media`;
+  const r = wrangler(["r2", "bucket", "create", name]);
+  if (r.ok) ok(`Created the media bucket "${name}"`);
+  else if (/already (exists|owned)|10004/i.test(r.out)) ok(`The media bucket "${name}" is there`);
+  else
+    throw fail([
+      `Cloudflare didn't create the media bucket "${name}":`,
+      `      ${reason(r.out)}`,
+      "If it says R2 isn't enabled: open dash.cloudflare.com → R2 Object Storage, click Enable (free up to 10 GB), then run `npm run setup` again.",
+    ]);
+  if (!c.url) return; // CORS needs the Worker's address: the run after the first deploy sets it
+  const file = at(".wrangler", "r2-cors.json");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ rules: [{ allowed: { origins: [c.url], methods: ["PUT", "GET", "HEAD"], headers: ["content-type"] }, maxAgeSeconds: 3600 }] }));
+  const cors = wrangler(["r2", "bucket", "cors", "set", name, "--file", file, "--force"]);
+  if (cors.ok) ok("Uploads from your console can reach it");
+  else warn(`Couldn't set the media bucket's CORS (${reason(cors.out)}). Big uploads from the console will fail until it is set.`);
+}
+function ensureQueue(c, suffix = "send", what = "send queue") {
+  if (LOCAL) return;
+  const name = `${c.worker_name}-${suffix}`;
   const r = wrangler(["queues", "create", name]);
-  if (r.ok) return ok(`Created the send queue "${name}"`);
-  if (/already (exists|taken)|11009/i.test(r.out)) return ok(`Send queue "${name}" is there`);
+  if (r.ok) return ok(`Created the ${what} "${name}"`);
+  if (/already (exists|taken)|11009/i.test(r.out)) return ok(`The ${what} "${name}" is there`);
   throw fail([
-    `Cloudflare didn't create the send queue "${name}":`,
+    `Cloudflare didn't create the ${what} "${name}":`,
     `      ${reason(r.out)}`,
     "If it says queues aren't on your plan: open dash.cloudflare.com → Workers & Pages → Plans, switch to Workers Paid ($5 a month), then run `npm run setup` again.",
   ]);
@@ -760,6 +790,8 @@ async function setup() {
   saveConfig(c);
   build(c);
   ensureQueue(c);
+  ensureQueue(c, "publish", "publish queue");
+  ensureMediaBucket(c);
   migrate(c);
 
   step("Passwords and keys", "Made on this computer, saved in .env, and stored encrypted in your Worker.");
@@ -925,6 +957,8 @@ async function update() {
   build(c);
   if (!c.url || !c.database_id || placeholders().length) throw fail("FewChat isn't set up yet in this folder. Run `npm run setup`.");
   step("Database");
+  ensureQueue(c, "publish", "publish queue"); // added by Ecoa: older installs lack them
+  ensureMediaBucket(c);
   migrate(c);
   step("Putting the new version live");
   await deploy(c, "update");

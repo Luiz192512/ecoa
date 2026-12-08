@@ -1,4 +1,4 @@
-import { IG_HANDLE } from "./brand";
+import { IG_HANDLE, ORIGIN } from "./brand";
 import { clearCookie, isPhone, loginPage, ownerId, sessionCookie } from "./session";
 import { handleEcho } from "./autonomy";
 import { afterInbound } from "./fastpath";
@@ -28,6 +28,9 @@ import { runSendJobs, tick, type Env, type SendJob } from "./setter";
 import { ping } from "./live";
 import { hubRoute } from "./hub/routes";
 import { refreshTokensHourly } from "./hub/refresh";
+import { serveMedia } from "./hub/media";
+import { publishTick, runPublishJobs } from "./hub/publish";
+import type { HubEnv, PublishJob } from "./hub/types";
 
 export { LiveHub } from "./live";
 
@@ -323,6 +326,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if ((pathname === "/deauthorize" || pathname === "/data-deletion") && req.method === "POST") return handleRevoke(req, env, pathname);
     const click = pathname.match(/^\/f\/(\d+)(?:\/([A-Za-z0-9_-]+))?$/);
     if (click) return flowClick(env, Number(click[1]), click[2] ?? null, Date.now());
+    // Ecoa: post media that networks fetch while publishing. Public, but only with a valid signature (src/hub/media.ts).
+    if (pathname.startsWith("/m/") && (req.method === "GET" || req.method === "HEAD")) return serveMedia(env as HubEnv, req, Date.now());
     if (pathname === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (pathname === "/privacy" || pathname === "/terms" || pathname === "/data-deletion") return legalPage(pathname);
 
@@ -383,9 +388,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 export default {
   fetch: guarded,
 
-  async queue(batch: MessageBatch<SendJob>, env: Env): Promise<void> {
+  async queue(batch: MessageBatch<SendJob | PublishJob>, env: Env): Promise<void> {
+    // Ecoa's publish queue (<name>-publish): no Instagram login needed, each job loads its own account's token.
+    if (batch.queue.endsWith("-publish")) {
+      await runPublishJobs(env as HubEnv, ORIGIN, batch.messages.map((m) => m.body as PublishJob), Date.now());
+      batch.ackAll();
+      return;
+    }
     await login(env);
-    await runSendJobs(await withSettings(env), batch.messages.map((m) => m.body));
+    await runSendJobs(await withSettings(env), batch.messages.map((m) => m.body as SendJob));
     batch.ackAll();
   },
 
@@ -411,6 +422,7 @@ export default {
           cronStep(e, "next post", Date.now(), async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token"), Date.now())), // a Next Post or Reel trigger finds its post
           cronStep(e, "page", Date.now(), () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
           cronStep(e, "message keys", Date.now(), () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
+          cronStep(e, "hub publish", Date.now(), () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
           cronStep(e, "hub refresh", Date.now(), () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
           cronStep(e, "health", Date.now(), () => checkHealth(e, Date.now())),
         ]),

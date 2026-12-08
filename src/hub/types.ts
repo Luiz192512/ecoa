@@ -120,4 +120,17 @@ export interface HubEnv extends Env {
   INSTAGRAM_APP_SECRET?: string;
   LINKEDIN_CLIENT_ID?: string;
   LINKEDIN_CLIENT_SECRET?: string;
+  // Direct browser uploads to the media bucket (R2's S3 API, presigned PUT): src/hub/media.ts.
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
 }
+
+// Phase 3: posts. A post is written once; a variant is that post on one account.
+export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "partial" | "failed";
+export type VariantStatus = "draft" | "scheduled" | "queued" | "publishing" | "published" | "failed";
+
+// Largest file the console uploads (R2 presigned PUT, one request). Networks have their own, smaller limits (validate.ts).
+export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB
+// How long a signed media link that a network fetches stays valid.
+export const MEDIA_URL_TTL_MS = 6 * 60 * 60 * 1000;
