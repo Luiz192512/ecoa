@@ -1,9 +1,9 @@
 // Facebook Login for Business on FewChat's own Meta app, with the Hub's own configuration (META_HUB_LOGIN_CONFIG_ID,
 // a "User access token" configuration). One login returns every Page the owner shared, each with its own page token,
 // and every Instagram professional account linked to those Pages (published through the Page's token).
-// Publish/status come in Phase 3, insights in Phase 4.
+// Publish/status in Phase 3 (below), insights in Phase 4.
 import { authorizeUrl } from "../../meta";
-import type { AccountDraft, HubEnv, NetworkAdapter, TokenSet } from "../types";
+import type { AccountDraft, HubEnv, MediaUrl, NetworkAdapter, PublishResult, PostVariant, TokenSet } from "../types";
 
 const GRAPH = "https://graph.facebook.com/v26.0";
 
@@ -47,6 +47,113 @@ interface Page {
   picture?: { data?: { url?: string } };
   instagram_business_account?: { id: string; username?: string; profile_picture_url?: string };
 }
+
+// ---- Publishing (Phase 3) ----
+// Everything goes out with the Page's own token (a Facebook account's tokens.access, saved by exchange()).
+// Page id: tokens.extra.pageId when present, else GET /me with the page token (a page token's /me is the Page).
+// remoteRef (videos only, which Facebook processes asynchronously): "video:<video id>" or "reel:<video id>". status()
+// only reads that video, so calling it again and again never creates anything.
+
+type Failure = Extract<PublishResult, { ok: false }>;
+class Refused extends Error {
+  constructor(readonly result: Failure) {
+    super(result.error);
+  }
+}
+
+const RETRY_CODES = new Set([1, 2, 4, 17, 32, 341, 613]);
+const AUTH_CODES = new Set([102, 190, 10]);
+// Never Meta's message (it can echo tokens or our media URLs): the code only.
+function refusal(status: number, err?: { code?: number }): Failure {
+  const code = err?.code;
+  if (code !== undefined && RETRY_CODES.has(code)) return { ok: false, retryable: true, error: `O Facebook limitou as publicações por agora (código ${code}). Vamos tentar de novo.` };
+  if (code !== undefined && (AUTH_CODES.has(code) || (code >= 200 && code < 300))) return { ok: false, retryable: false, error: `O Facebook recusou o acesso a esta Página (código ${code}). Reconectar a conta.` };
+  if (status >= 500) return { ok: false, retryable: true, error: `O Facebook está instável (HTTP ${status}). Vamos tentar de novo.` };
+  return { ok: false, retryable: false, error: `O Facebook recusou a publicação (${code !== undefined ? `código ${code}` : `HTTP ${status}`}).` };
+}
+
+async function fb<T>(token: string, path: string, form?: Record<string, string>, base = GRAPH): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${base}${path}`, form ? { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: new URLSearchParams(form) } : bearer(token));
+  } catch {
+    throw new Refused({ ok: false, retryable: true, error: "Sem conexão com o Facebook. Vamos tentar de novo." });
+  }
+  const body = (await r.json().catch(() => ({}))) as T & { error?: { code?: number } };
+  if (!r.ok || body.error) throw new Refused(refusal(r.status, body.error));
+  return body;
+}
+
+async function pageIdOf(tokens: TokenSet): Promise<string> {
+  return tokens.extra?.pageId || (await fb<{ id: string }>(tokens.access, "/me?fields=id")).id;
+}
+
+// Video permalinks come back relative ("/page/videos/1/").
+const abs = (link: string | undefined, id: string) => (!link ? `https://www.facebook.com/${id}` : link.startsWith("/") ? `https://www.facebook.com${link}` : link);
+
+// The post already exists here: a failed permalink read must never turn into a retry (that would post twice).
+async function done(token: string, id: string): Promise<PublishResult> {
+  const link = await fb<{ permalink_url?: string }>(token, `/${id}?fields=permalink_url`).then((p) => p.permalink_url, () => undefined);
+  return { ok: true, externalId: id, url: abs(link, id) };
+}
+
+async function publishPage(v: PostVariant, media: MediaUrl[], tokens: TokenSet): Promise<PublishResult> {
+  const t = tokens.access;
+  const page = await pageIdOf(tokens);
+  const video = media.find((m) => m.mime.startsWith("video/"));
+
+  if (video && v.options.kind === "reel") {
+    // Page Reels: start gives a video id, the file is pulled from our URL by rupload, finish publishes it.
+    const { video_id } = await fb<{ video_id: string }>(t, `/${page}/video_reels`, { upload_phase: "start" });
+    // Fixed origin instead of the returned upload_url, so the token only ever goes to Meta.
+    const up = await fetch(`https://rupload.facebook.com/video-upload/v26.0/${video_id}`, { method: "POST", headers: { Authorization: `OAuth ${t}`, file_url: video.url } }).catch(() => null);
+    if (!up?.ok) throw new Refused(up ? refusal(up.status, ((await up.json().catch(() => ({}))) as { error?: { code?: number } }).error) : { ok: false, retryable: true, error: "Sem conexão com o Facebook. Vamos tentar de novo." });
+    await fb(t, `/${page}/video_reels`, { upload_phase: "finish", video_id, video_state: "PUBLISHED", description: v.caption });
+    return { ok: "pending", remoteRef: `reel:${video_id}` };
+  }
+  if (video) {
+    const { id } = await fb<{ id: string }>(t, `/${page}/videos`, { file_url: video.url, description: v.caption });
+    return { ok: "pending", remoteRef: `video:${id}` };
+  }
+  if (media.length === 1) {
+    const p = await fb<{ id: string; post_id?: string }>(t, `/${page}/photos`, { url: media[0].url, caption: v.caption });
+    return done(t, p.post_id ?? p.id);
+  }
+  const form: Record<string, string> = { message: v.caption };
+  // Unpublished uploads are invisible: a failure partway leaves no post behind, so a retry is safe.
+  for (const [i, m] of media.entries()) {
+    const { id } = await fb<{ id: string }>(t, `/${page}/photos`, { url: m.url, published: "false" });
+    form[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id });
+  }
+  const { id } = await fb<{ id: string }>(t, `/${page}/feed`, form);
+  return done(t, id);
+}
+
+interface VideoStatus {
+  status?: { video_status?: string; processing_phase?: { status?: string }; publishing_phase?: { status?: string } };
+  permalink_url?: string;
+  post_id?: string;
+}
+async function videoStatus(remoteRef: string, tokens: TokenSet): Promise<PublishResult> {
+  const m = /^(video|reel):(\d+)$/.exec(remoteRef);
+  if (!m) return { ok: false, retryable: false, error: "Referência de vídeo do Facebook inválida." };
+  const s = await fb<VideoStatus>(tokens.access, `/${m[2]}?fields=status,permalink_url,post_id`);
+  const st = s.status ?? {};
+  if (st.video_status === "error" || st.processing_phase?.status === "error" || st.publishing_phase?.status === "error")
+    return { ok: false, retryable: false, error: "O Facebook não conseguiu processar o vídeo. Confira o arquivo e publique de novo." };
+  const published = !st.publishing_phase?.status || st.publishing_phase.status === "complete";
+  if (st.video_status !== "ready" || !published) return { ok: "pending", remoteRef };
+  return { ok: true, externalId: s.post_id ?? m[2], url: abs(s.permalink_url, m[2]) };
+}
+
+const settle = async (run: () => Promise<PublishResult>): Promise<PublishResult> => {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof Refused) return e.result;
+    throw e;
+  }
+};
 
 export const facebook: NetworkAdapter = {
   network: "facebook",
@@ -122,7 +229,7 @@ export const facebook: NetworkAdapter = {
     await fetch(`${GRAPH}/me/permissions`, { method: "DELETE", ...bearer(tokens.access) });
   },
 
-  publish: later("publish"),
-  status: later("status"),
+  publish: (_env, v, media, tokens) => settle(() => publishPage(v, media, tokens)),
+  status: (_env, remoteRef, tokens) => settle(() => videoStatus(remoteRef, tokens)),
   insights: later("insights"),
 };
