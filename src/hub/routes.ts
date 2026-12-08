@@ -11,11 +11,11 @@ import { calendarPage, postAction, postPage } from "./ui/calendar";
 import { composePage, composePost } from "./ui/compose";
 import { confirmUpload, uploadUrl } from "./media";
 import { MAX_UPLOAD_BYTES } from "./types";
+import { analyticsPage } from "./ui/analytics";
+import { homePage } from "./ui/home";
 
 // Reserved for later phases: answered with 404 until their task lands.
-const LATER = [
-  /^\/admin\/hub\/analytics$/, // Phase 4
-];
+const LATER: RegExp[] = [];
 
 const forbidden = () => new Response("forbidden", { status: 403 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -43,6 +43,8 @@ async function mediaRoute(env: HubEnv, req: Request, step: "upload-url" | "confi
 export async function hubRoute(env: HubEnv, req: Request, pathname: string, who: Role): Promise<Response | null> {
   if (pathname !== "/admin/hub" && !pathname.startsWith("/admin/hub/")) return null;
   await ensureDmAccount(env.DB, IG_HANDLE, Date.now());
+  if (pathname === "/admin/hub" && req.method === "GET") return homePage(env, req, who);
+  if (pathname === "/admin/hub/analytics" && req.method === "GET") return analyticsPage(env, req, who);
   if (pathname === "/admin/hub" || pathname === "/admin/hub/workspaces") {
     if (req.method === "POST") return who === "admin" ? workspacesPost(env, req) : new Response("forbidden", { status: 403 });
     return workspacesPage(env, req, who);

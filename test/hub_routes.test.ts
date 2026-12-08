@@ -22,7 +22,7 @@ describe("hub routes", () => {
   });
 
   it("answers 404 for routes reserved for later phases", async () => {
-    for (const p of ["/admin/hub/analytics", "/admin/hub/nope"]) {
+    for (const p of ["/admin/hub/nope"]) {
       expect((await hubRoute(makeEnv(), req(p), p, "admin"))!.status).toBe(404);
     }
   });

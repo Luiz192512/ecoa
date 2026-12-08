@@ -30,6 +30,7 @@ import { hubRoute } from "./hub/routes";
 import { refreshTokensHourly } from "./hub/refresh";
 import { serveMedia } from "./hub/media";
 import { publishTick, runPublishJobs } from "./hub/publish";
+import { runInsights } from "./hub/insights";
 import type { HubEnv, PublishJob } from "./hub/types";
 
 export { LiveHub } from "./live";
@@ -423,6 +424,7 @@ export default {
           cronStep(e, "page", Date.now(), () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
           cronStep(e, "message keys", Date.now(), () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
           cronStep(e, "hub publish", Date.now(), () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
+          cronStep(e, "hub insights", Date.now(), () => runInsights(e as HubEnv, Date.now())), // daily analytics snapshots, every 6 hours
           cronStep(e, "hub refresh", Date.now(), () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
           cronStep(e, "health", Date.now(), () => checkHealth(e, Date.now())),
         ]),
