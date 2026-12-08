@@ -155,7 +155,7 @@ describe("charts", () => {
 });
 
 describe("the shell and its other pages", () => {
-  it("the sidebar is Home, Contacts, Automation, AI, Inbox, Marcas, Contas, Settings, then the collapse button, My Profile and the light / dark toggle", async () => {
+  it("the sidebar is Home, Contacts, Automation, AI, Inbox, Criar post, Calendário, Marcas, Contas, Settings, then the collapse button, My Profile and the light / dark toggle", async () => {
     const env = makeEnv();
     const html = await get(env, "/admin/contacts");
     expect([...html.matchAll(/<a class="nv[^"]*" href="([^"]+)" title="([^"]+)"/g)].map((m) => `${m[2]} ${m[1]}`)).toEqual([
@@ -164,6 +164,8 @@ describe("the shell and its other pages", () => {
       "Automation /admin/automations",
       "AI /admin/ai",
       "Inbox /admin/inbox",
+      "Criar post /admin/hub/compose",
+      "Calendário /admin/hub/calendar",
       "Marcas /admin/hub/workspaces",
       "Contas /admin/hub/accounts",
       "Settings /admin/settings",

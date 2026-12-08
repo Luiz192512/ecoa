@@ -32,7 +32,7 @@ export function splitBubbles(text: string): string[] {
     .filter(Boolean);
 }
 
-export type Section = "Dashboard" | "Contacts" | "Automations" | "AI" | "Inbox" | "Settings" | "Marcas" | "Contas" | "Profile" | "Help";
+export type Section = "Dashboard" | "Contacts" | "Automations" | "AI" | "Inbox" | "Settings" | "Criar" | "Calendario" | "Marcas" | "Contas" | "Profile" | "Help";
 // The sidebar, top to bottom. [section, label, href, icon]
 const NAV: [Section, string, string, string][] = [
   ["Dashboard", "Home", "/admin/dashboard", "home"],
@@ -40,11 +40,13 @@ const NAV: [Section, string, string, string][] = [
   ["Automations", "Automation", "/admin/automations", "automations"],
   ["AI", "AI", "/admin/ai", "sparkles"],
   ["Inbox", "Inbox", "/admin/inbox", "chat"],
+  ["Criar", "Criar post", "/admin/hub/compose", "plus"],
+  ["Calendario", "Calendário", "/admin/hub/calendar", "calendar"],
   ["Marcas", "Marcas", "/admin/hub/workspaces", "folder"],
   ["Contas", "Contas", "/admin/hub/accounts", "users"],
   ["Settings", "Settings", "/admin/settings", "settings"],
 ];
-const TITLE: Record<Section, string> = { Dashboard: "Home", Contacts: "Contacts", Automations: "Automation", AI: "AI", Inbox: "Inbox", Settings: "Settings", Marcas: "Marcas", Contas: "Contas", Profile: "My Profile", Help: "Help" };
+const TITLE: Record<Section, string> = { Dashboard: "Home", Contacts: "Contacts", Automations: "Automation", AI: "AI", Inbox: "Inbox", Settings: "Settings", Criar: "Criar post", Calendario: "Calendário", Marcas: "Marcas", Contas: "Contas", Profile: "My Profile", Help: "Help" };
 
 // The connected Instagram account, for the sidebar and My Profile. Asked from Instagram at most every 6 hours (setting
 // `ig_profile`); a failed read keeps the last answer, so no page ever waits on or breaks over it.
