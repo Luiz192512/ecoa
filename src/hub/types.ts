@@ -122,6 +122,7 @@ export interface HubEnv extends Env {
   LINKEDIN_CLIENT_SECRET?: string;
   // Direct browser uploads to the media bucket (R2's S3 API, presigned PUT): src/hub/media.ts.
   R2_ACCOUNT_ID?: string;
+  R2_BUCKET?: string; // <worker name>-media
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
 }

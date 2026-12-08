@@ -48,7 +48,9 @@
     "META_LOGIN_CONFIG_ID": "",
     // Ecoa: the Cloudflare account that holds the media bucket, for direct browser uploads to R2 (src/hub/media.ts).
     // Setup fills it in.
-    "R2_ACCOUNT_ID": "REPLACE_CLOUDFLARE_ACCOUNT_ID"
+    "R2_ACCOUNT_ID": "REPLACE_CLOUDFLARE_ACCOUNT_ID",
+    // The media bucket's name, for those presigned uploads (the R2 binding does not expose it).
+    "R2_BUCKET": "fewchat-media"
   }
   // Passwords and keys never go in this file. They live in .env, and `npm run setup` stores them encrypted in the
   // Worker: INBOUND_SECRET, ADMIN_PASSWORD, META_VERIFY_TOKEN, META_APP_SECRET (the App secret; an older app's Instagram app secret); optional

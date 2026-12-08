@@ -222,7 +222,8 @@ function build(c) {
     .replace('"database_name": "fewchat"', `"database_name": ${ts(name)}`)
     .replaceAll('"queue": "fewchat-send"', `"queue": ${ts(`${name}-send`)}`)
     .replaceAll('"queue": "fewchat-publish"', `"queue": ${ts(`${name}-publish`)}`)
-    .replace('"bucket_name": "fewchat-media"', `"bucket_name": ${ts(`${name}-media`)}`);
+    .replace('"bucket_name": "fewchat-media"', `"bucket_name": ${ts(`${name}-media`)}`)
+    .replace('"R2_BUCKET": "fewchat-media"', `"R2_BUCKET": ${ts(`${name}-media`)}`);
   if (c.cloudflare_account_id) w = w.replace("REPLACE_CLOUDFLARE_ACCOUNT_ID", c.cloudflare_account_id);
   if (c.database_id) w = w.replace("REPLACE_D1_DATABASE_ID", c.database_id);
   if (c.instagram_app_id) w = w.replace("REPLACE_INSTAGRAM_APP_ID", c.instagram_app_id);
