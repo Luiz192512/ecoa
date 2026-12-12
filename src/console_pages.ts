@@ -38,7 +38,7 @@ const HELP: [q: string, a: string][] = [
     "Abra a automação, clique em Testar e envie o código de 3 dígitos por DM para a sua conta a partir de outra conta do Instagram. A versão que está na tela roda em uma cópia oculta, quantas vezes você quiser.",
   ],
   [
-    "O que os números do Início contam?",
+    "O que os números da página DMs contam?",
     "Mensagens recebidas não inclui toques em botões. Alcance das automações conta pessoas que receberam uma DM de automação, não mensagens. Taxa de resposta é a parcela delas que escreveu depois. Taxa de cliques é a parcela que tocou em algum botão ou link. As setas comparam com o mesmo número de dias imediatamente antes do período.",
   ],
   ["Posso mandar DM para novos seguidores?", "Não pela API do Instagram: ela não tem evento de novo seguidor. Os gatilhos que existem são palavra-chave em comentário, resposta a story, palavra-chave em DM e mensagem de boas-vindas."],
