@@ -8,30 +8,30 @@ import { asEmoji } from "./meta";
 import { inferParts, isPermalink, partsOf, splitText, tagType, threadLink, wantsMedia, type MediaRow, type Part, type Resolved } from "./attachments";
 
 const LABEL: Record<Part["type"], [preview: string, gone: string]> = {
-  image: ["Sent a photo", "Photo unavailable"],
-  gif: ["Sent a GIF", "GIF unavailable"],
-  sticker: ["Sent a sticker", "Sticker unavailable"],
-  video: ["Sent a video", "Video unavailable"],
-  audio: ["Sent a voice message", "Voice message unavailable"],
-  file: ["Sent a file", "File unavailable"],
-  post: ["Shared a post", "Post unavailable"],
-  reel: ["Shared a reel", "Reel unavailable"],
-  story_reply: ["Replied to your story", "Story unavailable"],
-  story_mention: ["Mentioned you in their story", "Story unavailable"],
-  story_share: ["Shared a story", "Story unavailable"],
-  like: ["Sent a heart", ""],
-  card: ["Sent a card", ""],
-  unsupported: ["Sent an attachment", "This message can't be shown here. Open Instagram to see it."],
+  image: ["Enviou uma foto", "Foto indisponível"],
+  gif: ["Enviou um GIF", "GIF indisponível"],
+  sticker: ["Enviou uma figurinha", "Figurinha indisponível"],
+  video: ["Enviou um vídeo", "Vídeo indisponível"],
+  audio: ["Enviou uma mensagem de voz", "Mensagem de voz indisponível"],
+  file: ["Enviou um arquivo", "Arquivo indisponível"],
+  post: ["Compartilhou uma publicação", "Publicação indisponível"],
+  reel: ["Compartilhou um reel", "Reel indisponível"],
+  story_reply: ["Respondeu ao seu story", "Story indisponível"],
+  story_mention: ["Mencionou você no story", "Story indisponível"],
+  story_share: ["Compartilhou um story", "Story indisponível"],
+  like: ["Enviou um coração", ""],
+  card: ["Enviou um cartão", ""],
+  unsupported: ["Enviou um anexo", "Esta mensagem não pode ser exibida aqui. Abra o Instagram para vê-la."],
 };
 
 // The conversation list's one-liner: what Instagram's own inbox would say.
 export function previewText(text: string): string {
   const s = splitText(text);
   const first = s.tags[0] ? tagType(s.tags[0].tag) : null;
-  if (first === "unsent") return "Unsent a message";
+  if (first === "unsent") return "Apagou uma mensagem";
   if (first === "tapped") return s.text;
-  if (first === "story_prefix") return "Replied to your story";
-  if (first === "attachment") return s.text || "Sent an attachment";
+  if (first === "story_prefix") return "Respondeu ao seu story";
+  if (first === "attachment") return s.text || "Enviou um anexo";
   if (first) return LABEL[first][0];
   return s.text || text;
 }
@@ -74,7 +74,7 @@ function button(label: string): string {
 export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", acts = ""): string {
   const s = splitText(m.text);
   const first = s.tags[0] ? tagType(s.tags[0].tag) : null;
-  if (m.unsent_at || first === "unsent") return `<div class="m ${m.role} unsent">Unsent a message${tail}</div>`;
+  if (m.unsent_at || first === "unsent") return `<div class="m ${m.role} unsent">Apagou uma mensagem${tail}</div>`;
   const live = wantsMedia(m); // has a mid the proxy can resolve
   const parts = live ? partsOf(m, r) : inferParts(s);
   const rx = reactionsOf(m, r);
@@ -103,7 +103,7 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
       case "sticker":
         blocks.push(
           can(p)
-            ? `<div class="mx${p.type === "sticker" ? " stk" : ""}"><a class="mx-img" href="${src(n)}" target="_blank" onclick="return lb(this)"><img src="${src(n)}" loading="lazy" decoding="async" alt="${esc(note ?? LABEL[p.type][0].replace("Sent a ", ""))}" onerror="mf(this)"></a>${gone(p)}</div>`
+            ? `<div class="mx${p.type === "sticker" ? " stk" : ""}"><a class="mx-img" href="${src(n)}" target="_blank" onclick="return lb(this)"><img src="${src(n)}" loading="lazy" decoding="async" alt="${esc(note ?? LABEL[p.type][0].replace(/^Enviou uma? /, ""))}" onerror="mf(this)"></a>${gone(p)}</div>`
             : `<div class="mx gone">${gone(p)}</div>`,
         );
         break;
@@ -118,7 +118,7 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
         blocks.push(
           `<div class="mx vn${can(p) ? "" : " gone"}">${
             can(p)
-              ? `<button type="button" class="vn-b" onclick="vn(this)" aria-label="Play voice message">${ICON.play}</button><span class="vn-w">${bars(m.id)}</span><span class="vn-t">0:00</span><audio preload="metadata" data-src="${src(n)}" onerror="mf(this)"></audio>`
+              ? `<button type="button" class="vn-b" onclick="vn(this)" aria-label="Reproduzir mensagem de voz">${ICON.play}</button><span class="vn-w">${bars(m.id)}</span><span class="vn-t">0:00</span><audio preload="metadata" data-src="${src(n)}" onerror="mf(this)"></audio>`
               : ""
           }${gone(p)}</div>${note ? `<div class="vn-x">${esc(note)}</div>` : ""}`,
         );
@@ -126,13 +126,13 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
       case "file":
         blocks.push(
           can(p)
-            ? `<a class="mx-file" href="${src(n)}?dl=1">${ICON.file}<span><b>${esc(p.title || "File")}</b><small>Download</small></span></a>`
-            : `<div class="mx-file off">${ICON.file}<span><b>${esc(p.title || "File")}</b><small>Unavailable</small></span></div>`,
+            ? `<a class="mx-file" href="${src(n)}?dl=1">${ICON.file}<span><b>${esc(p.title || "Arquivo")}</b><small>Baixar</small></span></a>`
+            : `<div class="mx-file off">${ICON.file}<span><b>${esc(p.title || "Arquivo")}</b><small>Indisponível</small></span></div>`,
         );
         break;
       case "post":
       case "reel": {
-        const head = `<div class="mx-ch">${p.type === "reel" ? ICON.reel : ICON.ig}<b>${p.author ? `@${esc(p.author)}` : p.type === "reel" ? "Reel" : "Post"}</b></div>`;
+        const head = `<div class="mx-ch">${p.type === "reel" ? ICON.reel : ICON.ig}<b>${p.author ? `@${esc(p.author)}` : p.type === "reel" ? "Reel" : "Publicação"}</b></div>`;
         // Tapping the card opens it on Instagram, never the raw media: reels and the owner's own posts have their link;
         // other people's posts come as a bare image with no link the API will give, so those open the chat they're in.
         const link = isPermalink(p.link) ? p.link! : null;
@@ -141,16 +141,16 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
         const thumb = can(p)
           ? `<div class="mx mx-th${p.type === "reel" ? " tall" : ""}"><img src="${src(n, true)}" loading="lazy" alt=""${p.type === "reel" || p.url ? ` data-v="${src(n)}"` : ""} onerror="mf(this)">${gone(p)}</div>`
           : href
-            ? `<div class="mx-open">${link ? "View on Instagram" : "Open chat on Instagram"} ↗</div>`
+            ? `<div class="mx-open">${link ? "Ver no Instagram" : "Abrir conversa no Instagram"} ↗</div>`
             : `<div class="mx mx-th gone">${gone(p)}</div>`;
         const cap = p.title ? `<div class="mx-cap">${esc(p.title.slice(0, 180))}</div>` : "";
         const inner = `${head}${thumb}${cap}`;
-        const tip = chat ? ` title="Opens this chat on Instagram (Instagram doesn't share links to other people's posts)"` : "";
+        const tip = chat ? ` title="Abre esta conversa no Instagram (o Instagram não fornece links de publicações de outras pessoas)"` : "";
         blocks.push(href ? `<a class="mx-card" href="${esc(href)}" target="_blank" rel="noopener noreferrer"${tip}>${inner}</a>` : `<div class="mx-card">${inner}</div>`);
         break;
       }
       case "story_reply":
-        story = `<div class="mx-story"><small>${m.role === "lead" ? "Replied to your story" : "You replied to their story"}</small>${
+        story = `<div class="mx-story"><small>${m.role === "lead" ? "Respondeu ao seu story" : "Você respondeu ao story"}</small>${
           can(p)
             ? `<div class="mx mx-sth"><img src="${src(n, true)}" loading="lazy" alt="Story" data-v="${src(n)}" onerror="mf(this)">${gone(p)}</div>`
             : `<div class="mx mx-sth gone">${gone(p)}</div>`
@@ -167,7 +167,7 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
         );
         break;
       case "like":
-        blocks.push(`<div class="mx-like" role="img" aria-label="Heart">❤️</div>`);
+        blocks.push(`<div class="mx-like" role="img" aria-label="Coração">❤️</div>`);
         break;
       case "card":
         // A button card, drawn like our own flow sends: optional image, the text, then its buttons.
@@ -181,11 +181,11 @@ export function messageHtml(m: MediaRow, r: Resolved | undefined, tail = "", act
         blocks.push(`<div class="bb muted">${esc(LABEL.unsupported[1])}</div>`);
     }
   });
-  if (first === "attachment" && !parts.length) blocks.push(`<div class="bb muted">Sent an attachment</div>`);
-  if (first === "tapped") blocks.push(`<div class="bb"><small class="tap">Tapped</small>${esc(s.text)}</div>`);
+  if (first === "attachment" && !parts.length) blocks.push(`<div class="bb muted">Enviou um anexo</div>`);
+  if (first === "tapped") blocks.push(`<div class="bb"><small class="tap">Tocou em</small>${esc(s.text)}</div>`);
   else if (s.buttons.length) blocks.push(`<div class="mx-tpl">${s.text ? `<div class="t">${esc(s.text)}</div>` : ""}${s.buttons.map(button).join("")}</div>`);
   else if (s.text) blocks.push(`<div class="bb">${esc(s.text)}</div>`);
-  const meta = m.edited_at ? `<span class="mx-ed">Edited</span>` : "";
+  const meta = m.edited_at ? `<span class="mx-ed">Editada</span>` : "";
   const badge = rx.length ? `<span class="rx">${rx.map(esc).join("")}</span>` : "";
   return `<div class="m ${m.role} rich${rx.length ? " has-rx" : ""}">${meta}${story}${blocks.join("")}${badge}${tail}${acts}</div>`;
 }
@@ -196,9 +196,9 @@ const svg = (d: string) => `<svg width="16" height="16" viewBox="0 0 24 24" fill
 export function actsHtml(m: { mid: string | null; created_at: number; role: string }): string {
   if (!m.mid) return "";
   return `<span class="acts" data-mid="${esc(m.mid)}" data-t="${m.created_at}">
-<button type="button" onclick="rxPick(this)" title="React" aria-label="React">${svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01"/>')}</button>
-<button type="button" onclick="rp(this)" title="Reply" aria-label="Reply">${svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>')}</button>
-<button type="button" onclick="more(this)" title="More" aria-label="More">${svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>')}</button></span>`;
+<button type="button" onclick="rxPick(this)" title="Reagir" aria-label="Reagir">${svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01"/>')}</button>
+<button type="button" onclick="rp(this)" title="Responder" aria-label="Responder">${svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>')}</button>
+<button type="button" onclick="more(this)" title="Mais" aria-label="Mais">${svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>')}</button></span>`;
 }
 
 // IG's swipe-to-reply, drawn above the reply: who answered whom, over a dimmed copy of the message it answers. Tapping
@@ -207,9 +207,9 @@ type Quoted = Pick<MediaRow, "role" | "text" | "unsent_at"> & { mid?: string | n
 export function quoteHtml(m: Pick<MediaRow, "role" | "reply_to">, orig: Quoted | null, name: string): string {
   if (!m.reply_to) return "";
   const toLead = orig ? orig.role === "lead" : null;
-  const label = m.role === "bot" ? (toLead === false ? "You replied to yourself" : "You replied") : toLead ? `${name} replied to themself` : `${name} replied to you`;
+  const label = m.role === "bot" ? (toLead === false ? "Você respondeu a si mesmo" : "Você respondeu") : toLead ? `${name} respondeu à própria mensagem` : `${name} respondeu a você`;
   const unsent = Boolean(orig && (orig.unsent_at || splitText(orig.text).tags.some((t) => tagType(t.tag) === "unsent")));
-  const body = !orig ? "Message unavailable" : unsent ? "Unsent message" : previewText(orig.text).replace(/^Sent an? (.)/, (_, c: string) => c.toUpperCase());
+  const body = !orig ? "Mensagem indisponível" : unsent ? "Mensagem apagada" : previewText(orig.text).replace(/^Enviou uma? (.)/, (_, c: string) => c.toUpperCase());
   return `<div class="rq ${m.role}${!orig || unsent ? " gone" : ""}"><small>${esc(label)}</small><button type="button" class="rq-b" data-to="${esc(orig?.mid ?? m.reply_to)}" onclick="rqj(this)">${esc(body)}</button></div>`;
 }
 
@@ -320,7 +320,7 @@ b.closest(".m").appendChild(p);b.parentNode.classList.add("open");return p}
 function rxPick(b){var p=pop(b,"rxs",["\u2764\ufe0f","\ud83d\ude02","\ud83d\ude2e","\ud83d\ude22","\ud83d\ude21","\ud83d\udc4d"].map(function(e){return '<button type="button">'+e+"</button>"}).join(""));
 if(!p)return;var mid=b.parentNode.dataset.mid;p.querySelectorAll("button").forEach(function(x){x.onclick=function(){var f=document.getElementById("rxf");f.mid.value=mid;f.emoji.value=x.textContent;f.submit()}})}
 function rp(b){shut();var bar=document.querySelector(".rpbar"),f=document.querySelector(".cbox");if(!bar||!f||!f.reply_to)return;f.reply_to.value=b.parentNode.dataset.mid;
-var lead=b.closest(".m").classList.contains("lead");bar.querySelector(".rp-to").innerHTML="Replying to <b></b>";bar.querySelector(".rp-to b").textContent=lead?bar.dataset.name:"yourself";
+var lead=b.closest(".m").classList.contains("lead");bar.querySelector(".rp-to").innerHTML="Respondendo a <b></b>";bar.querySelector(".rp-to b").textContent=lead?bar.dataset.name:"você mesmo";
 bar.querySelector(".rp-q").textContent=txt(b);bar.hidden=false;var t=f.querySelector("textarea");if(t)t.focus()}
 function unrp(){var bar=document.querySelector(".rpbar"),f=document.querySelector(".cbox");if(f&&f.reply_to)f.reply_to.value="";if(bar)bar.hidden=true}
 function rqj(b){var to=b.dataset.to,a=null;document.querySelectorAll(".acts[data-mid]").forEach(function(x){if(x.dataset.mid===to)a=x});var m=a&&a.closest(".m");if(!m)return;
@@ -332,13 +332,13 @@ function ckey(e,t){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDef
 function csend(f){var t=f.querySelector("textarea"),v=t.value.trim();if(!v)return false;var box=document.querySelector(".msgs"),fd=new FormData(f);
 var p=document.createElement("div");p.className="m bot pending";p.textContent=v;box.appendChild(p);box.scrollTop=box.scrollHeight;t.value="";cgrow(t);unrp();t.focus();
 fetch(f.action,{method:"POST",body:fd,headers:{"X-Inbox":"panes"}}).then(function(r){return r.text()}).then(function(h){var d=new DOMParser().parseFromString(h,"text/html"),nm=d.querySelector(".msgs"),er=d.querySelector(".ib-thread .err"),old=document.querySelector(".ib-thread .err");
-if(old)old.remove();if(nm){box.innerHTML=nm.innerHTML;fmtTimes(box);box.scrollTop=box.scrollHeight}if(er){box.parentNode.insertBefore(er,box);if(!nm)p.remove()}}).catch(function(){p.classList.remove("pending");p.style.outline="1px solid var(--red)";p.title="Not sent: network error"});return false}
+if(old)old.remove();if(nm){box.innerHTML=nm.innerHTML;fmtTimes(box);box.scrollTop=box.scrollHeight}if(er){box.parentNode.insertBefore(er,box);if(!nm)p.remove()}}).catch(function(){p.classList.remove("pending");p.style.outline="1px solid var(--red)";p.title="Não enviada: erro de rede"});return false}
 function emo(b){var open=document.querySelector(".emo");if(open){open.remove();return}var p=document.createElement("div");p.className="emo";
 ["😂","❤️","🔥","🙏","😭","👀","💯","🙌","😅","👍","🤝","💪","🎉","😎","🤔","😍","🫡","🚀","✅","👇","😤","🥲","😮","😢","😡","👏","💸","📈","🤯","😁","🙂","🤣"].forEach(function(e){var x=document.createElement("button");x.type="button";x.textContent=e;
 x.onclick=function(){var t=document.querySelector(".cbox textarea"),s=t.selectionStart||t.value.length;t.value=t.value.slice(0,s)+e+t.value.slice(t.selectionEnd||s);t.focus();t.selectionStart=t.selectionEnd=s+e.length;cgrow(t)};p.appendChild(x)});
 b.closest(".compose").appendChild(p)}
 document.addEventListener("click",function(e){if(!e.target.closest(".emo,.c-emo")){var o=document.querySelector(".emo");if(o)o.remove()}});
-function more(b){var d=new Date(+b.parentNode.dataset.t);var p=pop(b,"menu",'<div class="tm">'+d.toLocaleString([],{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+'</div><button type="button">Copy</button>');
+function more(b){var d=new Date(+b.parentNode.dataset.t);var p=pop(b,"menu",'<div class="tm">'+d.toLocaleString("pt-BR",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+'</div><button type="button">Copiar</button>');
 if(!p)return;var t=txt(b);p.querySelector("button").onclick=function(){navigator.clipboard.writeText(t);shut()}}
 document.addEventListener("click",function(e){if(!e.target.closest(".acts,.pop"))shut()});
 document.addEventListener("keydown",function(e){if(e.key==="Escape")shut()});

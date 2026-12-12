@@ -155,37 +155,37 @@ describe("charts", () => {
 });
 
 describe("the shell and its other pages", () => {
-  it("the sidebar is Início, DMs, Contacts, Automation, AI, Inbox, Criar post, Calendário, Analytics, Marcas, Contas, Settings, then the collapse button, My Profile and the light / dark toggle", async () => {
+  it("the sidebar is Início, DMs, Contatos, Automações, IA, Caixa de entrada, Criar post, Calendário, Analytics, Marcas, Contas, Configurações, then the collapse button, Meu perfil and the light / dark toggle", async () => {
     const env = makeEnv();
     const html = await get(env, "/admin/contacts");
     expect([...html.matchAll(/<a class="nv[^"]*" href="([^"]+)" title="([^"]+)"/g)].map((m) => `${m[2]} ${m[1]}`)).toEqual([
       "Início /admin/hub",
       "DMs /admin/dashboard",
-      "Contacts /admin/contacts",
-      "Automation /admin/automations",
-      "AI /admin/ai",
-      "Inbox /admin/inbox",
+      "Contatos /admin/contacts",
+      "Automações /admin/automations",
+      "IA /admin/ai",
+      "Caixa de entrada /admin/inbox",
       "Criar post /admin/hub/compose",
       "Calendário /admin/hub/calendar",
       "Analytics /admin/hub/analytics",
       "Marcas /admin/hub/workspaces",
       "Contas /admin/hub/accounts",
-      "Settings /admin/settings",
-      "My Profile /admin/profile",
+      "Configurações /admin/settings",
+      "Meu perfil /admin/profile",
     ]);
     // The last thing in the sidebar is the light / dark toggle; Help is reached from My Profile.
-    expect(html.indexOf('onclick="flipTheme()"')).toBeGreaterThan(html.indexOf('title="My Profile"'));
-    expect(html).toMatch(/<button type="button" class="nv" onclick="flipTheme\(\)"[^>]*>.*Dark mode.*Light mode.*<\/button><\/div><\/aside>/s);
-    expect(html).not.toContain('title="Help"');
-    expect(html).toContain('<a class="nv on" href="/admin/contacts" title="Contacts" aria-current="page">');
-    expect(html.indexOf('aria-label="Collapse navigation"')).toBeGreaterThan(html.indexOf('title="Settings"'));
-    expect(html.indexOf('aria-label="Collapse navigation"')).toBeLessThan(html.indexOf('title="My Profile"'));
-    expect(html).toContain("<h1>Contacts</h1>");
+    expect(html.indexOf('onclick="flipTheme()"')).toBeGreaterThan(html.indexOf('title="Meu perfil"'));
+    expect(html).toMatch(/<button type="button" class="nv" onclick="flipTheme\(\)"[^>]*>.*Modo escuro.*Modo claro.*<\/button><\/div><\/aside>/s);
+    expect(html).not.toContain('title="Ajuda"');
+    expect(html).toContain('<a class="nv on" href="/admin/contacts" title="Contatos" aria-current="page">');
+    expect(html.indexOf('aria-label="Recolher navegação"')).toBeGreaterThan(html.indexOf('title="Configurações"'));
+    expect(html.indexOf('aria-label="Recolher navegação"')).toBeLessThan(html.indexOf('title="Meu perfil"'));
+    expect(html).toContain("<h1>Contatos</h1>");
     // The connected account, once Instagram has told us who it is (cached, so pages don't wait on Instagram).
     await db.setSetting(env.DB, "ig_profile", JSON.stringify({ username: "yourhandle", name: "Sam <Lee>", pic: null, at: Date.now() }));
     const named = await get(env, "/admin/help");
     expect(named).toContain("Sam &#60;Lee&#62;<small>@yourhandle</small>");
-    expect(named).toContain("Why didn't a DM send?");
+    expect(named).toContain("Por que uma DM não foi enviada?");
     const profile = await get(env, "/admin/profile");
     expect(profile).toContain('href="/logout"');
     expect(profile).toContain('href="/admin/help"');

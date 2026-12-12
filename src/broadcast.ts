@@ -89,7 +89,7 @@ export async function runBroadcasts(env: Env, now: number): Promise<void> {
 
     const ran = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM flow_starts WHERE trigger_id = ?1`).bind(id).first<{ n: number }>())?.n ?? 0;
     if (ran >= b.cap) {
-      await stop(env, id, "paused", `reached its cap of ${b.cap} (${left} more inside the window right now)`, now);
+      await stop(env, id, "paused", `atingiu o limite de ${b.cap} (há mais ${left} na janela agora)`, now);
       continue;
     }
     const n = Math.max(0, Math.min(b.per_min, MAX_PER_MIN, b.cap - ran));
@@ -98,7 +98,7 @@ export async function runBroadcasts(env: Env, now: number): Promise<void> {
       .all<{ subscriber_id: string }>();
     if (!picks.length) {
       const idle = (b.idle ?? 0) + 1;
-      if (idle >= IDLE_DONE) await stop(env, id, "done", `nobody left inside the window (${ran} sent)`, now);
+      if (idle >= IDLE_DONE) await stop(env, id, "done", `não sobrou ninguém dentro da janela (${ran} enviados)`, now);
       else await patch(env.DB, id, { idle });
       continue;
     }
@@ -112,11 +112,11 @@ export async function runBroadcasts(env: Env, now: number): Promise<void> {
         failed++;
         await logError(env.DB, "broadcast", `#${id} ${subscriber_id}`, e, now);
         if (LIMITED.test(String(e))) {
-          await stop(env, id, "paused", `Instagram refused a send, so it stopped: ${String(e).slice(0, 300)}`, now);
+          await stop(env, id, "paused", `O Instagram recusou um envio, então o disparo parou: ${String(e).slice(0, 300)}`, now);
           break;
         }
       }
     }
-    if (failed >= 3 && failed * 2 >= picks.length) await stop(env, id, "paused", `${failed} of ${picks.length} sends failed in one minute (see Problems)`, now);
+    if (failed >= 3 && failed * 2 >= picks.length) await stop(env, id, "paused", `${failed} de ${picks.length} envios falharam em um minuto (veja Problemas)`, now);
   }
 }

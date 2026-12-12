@@ -46,13 +46,13 @@ export const isPhone = (req: Request | null) => /iPhone|iPad|iPod|Android/i.test
 
 export function loginPage(error: string | null = null, req: Request | null = null): Response {
   const phone = isPhone(req);
-  const ig = `<a class="btn" href="/auth/login">Log in with Instagram</a>`;
+  const ig = `<a class="btn" href="/auth/login">Entrar com Instagram</a>`;
   const pw = `<form method="post" action="/login" class="pw">
-<input name="username" autocomplete="username" value="${IG_HANDLE}" readonly aria-label="Account">
-<input name="password" type="password" autocomplete="current-password" placeholder="Password" required aria-label="Password">
-<button>Log in</button></form>`;
+<input name="username" autocomplete="username" value="${IG_HANDLE}" readonly aria-label="Conta">
+<input name="password" type="password" autocomplete="current-password" placeholder="Senha" required aria-label="Senha">
+<button>Entrar</button></form>`;
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · Ecoa</title>${FAVICON}
+    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar · Ecoa</title>${FAVICON}
 <style>
 :root{--bg:#fff;--ink:#000;--mut:#737373;--line:#dbdbdb}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--ink:#f5f5f5;--mut:#a8a8a8;--line:#262626}}
@@ -68,9 +68,9 @@ a.btn:hover{background:#1877f2}.err{color:#ed4956;margin:0 0 18px}.alt{display:b
 .hint{color:var(--mut);font-size:12px;margin:10px 0 0}
 </style></head><body><main>
 <div class="logo" aria-hidden="true">${LOGO}</div>
-<h1>Ecoa</h1><p>${phone ? "Log in to Ecoa." : "Log in with the Instagram account Ecoa runs on."}</p>
+<h1>Ecoa</h1><p>${phone ? "Entre no Ecoa." : "Entre com a conta do Instagram em que o Ecoa funciona."}</p>
 ${error ? `<p class="err">${error.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</p>` : ""}
-${phone ? `${pw}<p class="hint">You stay logged in for 90 days. Your phone can save this and fill it with Face ID.</p>` : `<div class="ig">${ig}<div class="or">OR</div></div>${pw}`}
+${phone ? `${pw}<p class="hint">Você continua conectado por 90 dias. Seu celular pode salvar a senha e preenchê-la com o Face ID.</p>` : `<div class="ig">${ig}<div class="or">OU</div></div>${pw}`}
 <p class="hint">Ecoa, por Enz Softwares</p>
 </main><script>/* iPads and "desktop site" phones look like a Mac to the server: drop the Instagram button on touch screens */
 if (navigator.maxTouchPoints > 1) document.querySelectorAll(".ig").forEach((e) => e.remove());</script></body></html>`,

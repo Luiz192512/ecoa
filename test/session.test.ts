@@ -80,7 +80,7 @@ describe("log in with Instagram", () => {
     const res = await worker.fetch(new Request("https://x/admin/inbox"), env, ctx);
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("https://x/login");
-    expect(await (await worker.fetch(new Request("https://x/login"), env, ctx)).text()).toContain("Log in with Instagram");
+    expect(await (await worker.fetch(new Request("https://x/login"), env, ctx)).text()).toContain("Entrar com Instagram");
     expect((await worker.fetch(new Request("https://x/admin/password"), env, ctx)).status).toBe(401);
     const basic = new Request("https://x/admin/password", { headers: { Authorization: `Basic ${btoa("j:pw")}` } });
     expect((await worker.fetch(basic, env, ctx)).headers.get("Location")).toBe("https://x/admin/dashboard");
@@ -99,7 +99,7 @@ describe("log in with Instagram", () => {
     const no = await loginFlow(env);
     expect(no.status).toBe(403);
     expect(no.headers.get("Set-Cookie")).not.toContain("dms_session="); // only the state cookie is cleared
-    expect(await no.text()).toContain("the one this setter runs");
+    expect(await no.text()).toContain("a que este setter opera");
   });
 
   it("the first sign-in on a fresh install claims and connects it, and only the account it was set up for can", async () => {
@@ -109,7 +109,7 @@ describe("log in with Instagram", () => {
 
     meName = "someone.else";
     const stranger = await loginFlow(env);
-    expect(await stranger.text()).toContain(`set up for @${handle}`);
+    expect(await stranger.text()).toContain(`configurado para @${handle}`);
     expect(await db.getSetting(env.DB, "ig_account_id")).toBeNull();
     expect(await db.getSetting(env.DB, "ig_token")).toBeNull();
 
@@ -166,7 +166,7 @@ describe("password form", () => {
     const no = await worker.fetch(form("nope"), env, ctx);
     expect(no.status).toBe(403);
     expect(no.headers.get("Set-Cookie")).toBeNull();
-    expect(await no.text()).toContain("Wrong password");
+    expect(await no.text()).toContain("Senha incorreta");
   });
 
   it("phones only get the password form (Instagram's app hijacks its consent screen there)", async () => {
@@ -174,11 +174,11 @@ describe("password form", () => {
     const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) CriOS/140.0";
     const phone = await (await worker.fetch(new Request("https://x/login", { headers: { "User-Agent": iphone } }), env, ctx)).text();
     expect(phone).toContain('autocomplete="current-password"');
-    expect(phone).not.toContain("Log in with Instagram"); // nothing on a phone may open Instagram's app
+    expect(phone).not.toContain("Entrar com Instagram"); // nothing on a phone may open Instagram's app
     const hop = await worker.fetch(new Request("https://x/auth/login", { headers: { "User-Agent": iphone } }), env, ctx);
     expect(hop.headers.get("Location")).toBe("https://x/login");
     const desk = await (await worker.fetch(new Request("https://x/login"), env, ctx)).text();
-    expect(desk.indexOf("Log in with Instagram")).toBeLessThan(desk.indexOf('autocomplete="current-password"'));
+    expect(desk.indexOf("Entrar com Instagram")).toBeLessThan(desk.indexOf('autocomplete="current-password"'));
   });
 });
 
@@ -246,14 +246,14 @@ describe("Unified login (Meta apps created since late October 2026)", () => {
   it("turns away a login that shares another account, or none, with a reason", async () => {
     const env = unifiedEnv();
     accounts = [{ id: "17841400000000001", username: "someone.else" }];
-    expect(await (await loginFlow(env)).text()).toContain(`set up for @${handle}`);
+    expect(await (await loginFlow(env)).text()).toContain(`configurado para @${handle}`);
     accounts = [];
     expect(await (await loginFlow(env)).text()).toContain("business_management");
     expect(await db.getSetting(env.DB, "ig_token")).toBeNull();
     // Once claimed, only that account gets in, even if the login also shares others.
     await db.setSetting(env.DB, "ig_account_id", ACCT);
     accounts = [{ id: "17841400000000001", username: handle }];
-    expect(await (await loginFlow(env)).text()).toContain("the one this setter runs");
+    expect(await (await loginFlow(env)).text()).toContain("a que este setter opera");
     accounts = [{ id: "17841400000000001" }, { id: ACCT }];
     expect((await loginFlow(env)).status).toBe(303);
   });
@@ -483,12 +483,12 @@ describe("moving a live install from Instagram Login to Unified login, with no g
     const env = await live();
     pages = [{ id: "777", access_token: "EAAother", instagram_business_account: { id: "17841400000000009" } }];
     const { done } = await move(env, "/auth/start");
-    expect(await done.text()).toContain("Nothing moved");
+    expect(await done.text()).toContain("Nada mudou");
     expect(await db.getSetting(env.DB, "ig_token")).toBe("IGAAold");
     expect(log.some((l) => l.includes("subscribed_apps"))).toBe(false);
     // ...or was shared without its token, which messages need: the same.
     pages = [{ id: "163200000000001", instagram_business_account: { id: OWNER } }];
-    expect(await (await move(env, "/auth/start")).done.text()).toContain("Nothing moved");
+    expect(await (await move(env, "/auth/start")).done.text()).toContain("Nada mudou");
     expect(await db.getSetting(env.DB, "ig_token")).toBe("IGAAold");
   });
 
