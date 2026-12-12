@@ -409,7 +409,7 @@ describe("dashboard", () => {
     await env.DB.prepare(`UPDATE leads SET move = 'joined' WHERE subscriber_id IN ('1', '4')`).run();
     const moves = async (range: string) => {
       const html = await (await worker.fetch(as("pw", `/admin/ai?range=${range}`), env, ctx)).text();
-      return html.match(/Funnel: ([^"]*)/)?.[1];
+      return html.match(/Funil: ([^"]*)/)?.[1];
     };
     expect(await moves("7d")).toMatch(/Link sent 2, Joined 1$/);
     expect(await moves("30d")).toMatch(/Link sent 2, Joined 2$/);

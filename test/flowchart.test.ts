@@ -52,28 +52,28 @@ describe("flow chart", () => {
   });
 
   it("percentages: one decimal, none when whole, nothing over zero", () => {
-    expect(pct(57, 125)).toBe("45.6%");
-    expect(pct(93, 1250)).toBe("7.4%");
+    expect(pct(57, 125)).toBe("45,6%");
+    expect(pct(93, 1250)).toBe("7,4%");
     expect(pct(5, 10)).toBe("50%");
     expect(pct(3, 3)).toBe("100%");
-    expect(pct(1, 4984)).toBe("<0.1%");
+    expect(pct(1, 4984)).toBe("<0,1%");
     expect(pct(0, 4)).toBe("0%");
     expect(pct(0, 0)).toBeNull();
   });
 
   it("renders counts, % of previous and % of all, plus a screen-reader table", () => {
     const html = flowChart(steps([12500, 5700, 930, 0, 0, 0]), NAMES);
-    expect(html).toContain('<div class="fc-n">12,500</div>');
-    expect(html).toContain("45.6%");
-    expect(html).toContain("16.3%<span>7.4% of all</span>");
-    expect(html).toMatch(/aria-label="Funnel: OPENER 12500, LEAD 5700, QUALIFY 930, PITCH 0/);
-    expect(html).toContain("<tr><th scope=\"row\">LEAD</th><td>5700</td><td>930</td><td>45.6%</td><td>45.6%</td></tr>");
+    expect(html).toContain('<div class="fc-n">12.500</div>');
+    expect(html).toContain("45,6%");
+    expect(html).toContain("16,3%<span>7,4% do total</span>");
+    expect(html).toMatch(/aria-label="Funil: OPENER 12500, LEAD 5700, QUALIFY 930, PITCH 0/);
+    expect(html).toContain("<tr><th scope=\"row\">LEAD</th><td>5700</td><td>930</td><td>45,6%</td><td>45,6%</td></tr>");
     expect(html).toContain('<path class="fc-flow"');
   });
 
   it("all zeros draws no band and says so", () => {
     const html = flowChart(steps([0, 0, 0, 0, 0, 0]), NAMES);
     expect(html).not.toContain('class="fc-flow"');
-    expect(html).toContain("No leads in this range yet.");
+    expect(html).toContain("Nenhum lead neste período ainda.");
   });
 });
