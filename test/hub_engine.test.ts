@@ -72,14 +72,14 @@ describe("hub engine: dmMetrics", () => {
     const req = new Request("https://x/admin/dashboard?range=7d", { headers: { Authorization: `Basic ${btoa("me:pw")}`, Cookie: "tz=0" } });
     const html = await (await worker.fetch(req, env, ctx)).text();
 
-    expect(String(m.messagesIn)).toBe(tile(html, "Messages received"));
-    expect(String(m.people)).toBe(tile(html, "People who messaged"));
-    expect(String(m.newContacts)).toBe(tile(html, "New contacts"));
-    expect(String(m.reach)).toBe(tile(html, "Automation reach"));
-    expect(pct(m.replyRate)).toBe(tile(html, "Reply rate"));
-    expect(pct(m.ctr)).toBe(tile(html, "Click-through rate"));
-    expect(String(m.opened)).toBe(row(html, "Opened it"));
-    expect(String(m.clicked)).toBe(row(html, "Tapped a button"));
+    expect(String(m.messagesIn)).toBe(tile(html, "Mensagens recebidas"));
+    expect(String(m.people)).toBe(tile(html, "Quem mandou mensagem"));
+    expect(String(m.newContacts)).toBe(tile(html, "Novos contatos"));
+    expect(String(m.reach)).toBe(tile(html, "Alcance das automações"));
+    expect(pct(m.replyRate)).toBe(tile(html, "Taxa de resposta"));
+    expect(pct(m.ctr)).toBe(tile(html, "Taxa de cliques"));
+    expect(String(m.opened)).toBe(row(html, "Abriu"));
+    expect(String(m.clicked)).toBe(row(html, "Tocou em um botão"));
     // And the absolute numbers, so a shared regression can't hide.
     expect(m).toMatchObject({ messagesIn: 5, people: 4, newContacts: 4, reach: 4, opened: 2, clicked: 2, replyRate: 0.25, ctr: 0.5 });
 

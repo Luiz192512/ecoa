@@ -19,7 +19,7 @@ export function niceStep(max: number, ticks = 4): number {
   return m * p;
 }
 
-const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n));
+const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${String(Math.round(n / 100) / 10).replace(".", ",")}k` : String(n));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const VW = 1000; // SVG units; the plot stretches, so these are proportions
@@ -57,8 +57,8 @@ export function lineChart(series: Series[], labels: string[], opts: { label: str
 
 // One row of a horizontal bar list: label, count, share, and the bar. `share` is 0-1.
 export function barRow(label: string, count: number, share: number | null, note = "", secondary = false): string {
-  const pct = share === null ? "" : `${share > 0 && share < 0.001 ? "<0.1" : Math.round(share * 1000) / 10}%`;
-  return `<div class="fb${secondary ? " sec" : ""}"><div class="fb-l">${esc(label)}${note ? ` <span class="st">${esc(note)}</span>` : ""}</div><div class="fb-n"><b>${count.toLocaleString("en-US")}</b>${pct}</div>
+  const pct = share === null ? "" : `${share > 0 && share < 0.001 ? "<0,1" : (Math.round(share * 1000) / 10).toLocaleString("pt-BR")}%`;
+  return `<div class="fb${secondary ? " sec" : ""}"><div class="fb-l">${esc(label)}${note ? ` <span class="st">${esc(note)}</span>` : ""}</div><div class="fb-n"><b>${count.toLocaleString("pt-BR")}</b>${pct}</div>
 <div class="fb-t"><i style="width:${share === null ? 0 : Math.max(count > 0 ? 1 : 0, Math.min(100, Math.round(share * 1000) / 10))}%"></i></div></div>`;
 }
 
@@ -66,7 +66,7 @@ export const CHART_JS = `<script>document.querySelectorAll(".lc").forEach(functi
 if(!n||c.querySelector(".lc-none"))return;
 function show(e){var r=p.getBoundingClientRect(),x=Math.min(Math.max(e.clientX-r.left,0),r.width),i=n>1?Math.round(x/r.width*(n-1)):0,px=n>1?i/(n-1)*r.width:r.width/2;
 g.hidden=t.hidden=false;g.style.left=px+"px";t.textContent="";var h=document.createElement("b");h.textContent=d.labels[i];t.appendChild(h);
-d.series.forEach(function(s){var row=document.createElement("span"),sw=document.createElement("i"),v=document.createElement("em");sw.style.background=s.color;v.textContent=s.values[i].toLocaleString();
+d.series.forEach(function(s){var row=document.createElement("span"),sw=document.createElement("i"),v=document.createElement("em");sw.style.background=s.color;v.textContent=s.values[i].toLocaleString("pt-BR");
 row.appendChild(sw);row.appendChild(document.createTextNode(s.name));row.appendChild(v);t.appendChild(row)});
 var half=t.offsetWidth/2;t.style.left=Math.min(Math.max(px,half),r.width-half)+"px"}
 p.addEventListener("pointermove",show);p.addEventListener("pointerdown",show);p.addEventListener("pointerleave",function(){g.hidden=t.hidden=true})})</script>`;

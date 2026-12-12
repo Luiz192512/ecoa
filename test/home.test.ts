@@ -68,31 +68,31 @@ describe("home", () => {
     const now = Date.now();
     await seed(env, now);
     const html = await get(env, "/admin/dashboard");
-    expect(tile(html, "Messages received")).toEqual(["5", "+400%"]); // 4 comments-turned-DMs + 1 reply; the tap isn't one
-    expect(tile(html, "People who messaged")).toEqual(["4", "+300%"]);
-    expect(tile(html, "Automation reach")).toEqual(["4", "+300%"]);
-    expect(tile(html, "Reply rate")).toEqual(["25%", "+25 pts"]);
-    expect(tile(html, "Click-through rate")).toEqual(["50%", "+50 pts"]);
+    expect(tile(html, "Mensagens recebidas")).toEqual(["5", "+400%"]); // 4 comments-turned-DMs + 1 reply; the tap isn't one
+    expect(tile(html, "Quem mandou mensagem")).toEqual(["4", "+300%"]);
+    expect(tile(html, "Alcance das automações")).toEqual(["4", "+300%"]);
+    expect(tile(html, "Taxa de resposta")).toEqual(["25%", "+25 pts"]);
+    expect(tile(html, "Taxa de cliques")).toEqual(["50%", "+50 pts"]);
     // The funnel: share of the four who got a DM.
     const row = (label: string) => html.match(new RegExp(`<div class="fb-l">${label}.*?<b>(\\d+)</b>([^<]*)`, "s"))?.slice(1);
-    expect(row("Got an automation DM")).toEqual(["4", "100%"]);
-    expect(row("Opened it")).toEqual(["2", "50%"]);
-    expect(row("Tapped a button")).toEqual(["2", "50%"]);
-    expect(row("Opened a link button")).toEqual(["1", "100%"]); // of the one person whose DM had a link button
-    expect(html).toContain("of 1 who got one");
-    expect(html).not.toContain("Link opens aren't shown");
-    expect(row("Replied")).toEqual(["1", "25%"]);
+    expect(row("Recebeu DM de automação")).toEqual(["4", "100%"]);
+    expect(row("Abriu")).toEqual(["2", "50%"]);
+    expect(row("Tocou em um botão")).toEqual(["2", "50%"]);
+    expect(row("Abriu um botão de link")).toEqual(["1", "100%"]); // of the one person whose DM had a link button
+    expect(html).toContain("de 1 que receberam um");
+    expect(html).not.toContain("Aberturas de link não aparecem");
+    expect(row("Respondeu")).toEqual(["1", "25%"]);
     // Ranked automations and what started them.
-    expect(html).toMatch(/<a class="nm" href="\/admin\/flows\/5">Free guide<\/a><small>Comment keyword · GUIDE · Live<\/small><\/td>\s*<td class="r">4<\/td><td class="r wide">50%<\/td><td class="r wide">2<\/td><td class="r">50%<\/td>/);
-    expect(row("Comment keyword")).toEqual(["4", "100%"]);
-    expect(html).toContain("<b>5</b> contacts");
-    expect(html).toContain("Arrows compare with the 7 days before");
-    expect(html).toContain("<b>1</b> automations live");
-    expect(html).not.toMatch(/AI messages|Handoffs|Skool/); // the setter has its own page
+    expect(html).toMatch(/<a class="nm" href="\/admin\/flows\/5">Free guide<\/a><small>Palavra-chave em comentário · GUIDE · NO AR<\/small><\/td>\s*<td class="r">4<\/td><td class="r wide">50%<\/td><td class="r wide">2<\/td><td class="r">50%<\/td>/);
+    expect(row("Palavra-chave em comentário")).toEqual(["4", "100%"]);
+    expect(html).toContain("<b>5</b> contatos");
+    expect(html).toContain("As setas comparam com os 7 dias anteriores");
+    expect(html).toContain("<b>1</b> automações no ar");
+    expect(html).not.toMatch(/pela IA|Passagens|Skool/); // the setter has its own page
 
     const all = await get(env, "/admin/dashboard?range=all");
-    expect(tile(all, "Automation reach")).toEqual(["5", "All time"]);
-    expect(tile(all, "Reply rate")).toEqual(["20%", "All time"]);
+    expect(tile(all, "Alcance das automações")).toEqual(["5", "Todo o período"]);
+    expect(tile(all, "Taxa de resposta")).toEqual(["20%", "Todo o período"]);
   });
 
   it("the reviewer sees test threads only, and an empty account reads as empty, not broken", async () => {
@@ -101,21 +101,21 @@ describe("home", () => {
     await seed(env, now);
     await inbound(env, "77", "SETTERTEST hello", now - MIN);
     const rv = await get(env, "/admin/dashboard", "rv");
-    expect(tile(rv, "People who messaged")?.[0]).toBe("1");
-    expect(tile(rv, "Automation reach")?.[0]).toBe("0");
-    expect(tile(rv, "Reply rate")?.[0]).toBe("–");
-    expect(rv).toContain("No automation DMs went out in this range.");
+    expect(tile(rv, "Quem mandou mensagem")?.[0]).toBe("1");
+    expect(tile(rv, "Alcance das automações")?.[0]).toBe("0");
+    expect(tile(rv, "Taxa de resposta")?.[0]).toBe("-");
+    expect(rv).toContain("Nenhuma DM de automação saiu no período.");
     // Links typed into the text can't be counted: say so instead of showing a zero.
     await env.DB.prepare(`UPDATE flow_sends SET urls = NULL`).run();
     const typed = await get(env, "/admin/dashboard");
-    expect(typed).toContain("Link opens aren't shown");
-    expect(typed).not.toContain("Opened a link button");
-    expect(rv).not.toContain("Delivery problems");
+    expect(typed).toContain("Aberturas de link não aparecem");
+    expect(typed).not.toContain("Abriu um botão de link");
+    expect(rv).not.toContain("Problemas de entrega");
 
     const empty = await get(makeEnv(), "/admin/dashboard");
-    expect(tile(empty, "Messages received")).toEqual(["0", "No change"]);
-    expect(empty).toContain("No messages in this range yet.");
-    expect(empty).toContain("Nothing ran in this range.");
+    expect(tile(empty, "Mensagens recebidas")).toEqual(["0", "Sem mudança"]);
+    expect(empty).toContain("Nenhuma mensagem no período ainda.");
+    expect(empty).toContain("Nada rodou no período.");
   });
 
   it("days are the viewer's days: the tz cookie moves the buckets", () => {
@@ -204,13 +204,13 @@ describe("the shell and its other pages", () => {
     const names = (html: string) => [...html.matchAll(/<a class="ct-row" href="\/admin\/inbox\/(\w+)"/g)].map((m) => m[1]);
     const all = await get(env, "/admin/contacts");
     expect(names(all)).toEqual(["2", "3", "1"]);
-    expect(all).toContain("3 contacts");
+    expect(all).toContain("3 contatos");
     expect(all).toContain("<b>Alpha One</b><small>@alpha</small>");
     expect(all).toMatch(/<span>buyer<\/span><span>2<\/span>/);
     expect(names(await get(env, "/admin/contacts?tag=buyer"))).toEqual(["3", "1"]);
     expect(names(await get(env, "/admin/contacts?q=%40beta_"))).toEqual(["2"]); // _ is a literal, not a wildcard
     expect(names(await get(env, "/admin/contacts?q=one"))).toEqual(["1"]);
-    expect(await get(env, "/admin/contacts?q=zzz")).toContain("Nobody matches");
+    expect(await get(env, "/admin/contacts?q=zzz")).toContain("Ninguém encontrado");
     expect(names(await get(env, "/admin/contacts", "rv"))).toEqual(["3"]);
   });
 
