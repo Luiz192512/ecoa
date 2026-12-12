@@ -289,6 +289,18 @@ describe("runPublishJobs", () => {
     expect((await variants(id))[0]).toMatchObject({ status: "published", external_id: "urn:li:share:1" });
   });
 
+  it("a status() whose outcome was lost is never asked again for a LinkedIn video", async () => {
+    const li = await account("linkedin", "eu");
+    const { id, jobs } = await queued([li]);
+    pub("linkedin").mockResolvedValue({ ok: "pending", remoteRef: "v|x" });
+    await runPublishJobs(env, ORIGIN, jobs, NOW);
+    stat("linkedin").mockRejectedValue(new Error("D1 down after the post went out"));
+    await publishTick(env, ORIGIN, NOW + MIN);
+    await publishTick(env, ORIGIN, NOW + 3 * MIN);
+    expect(stat("linkedin")).toHaveBeenCalledTimes(1);
+    expect((await variants(id))[0]).toMatchObject({ status: "failed", remote_ref: null, error: expect.stringMatching(/Confira na rede/) });
+  });
+
   it("an expired token fails the variant once, sets the account to reconnect and never retries", async () => {
     const li = await account("linkedin", "eu", { expiresAt: NOW + 5 * MIN });
     const { id, jobs } = await queued([li]);

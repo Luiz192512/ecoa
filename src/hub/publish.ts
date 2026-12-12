@@ -17,7 +17,7 @@ import { importKey } from "./crypto";
 import { mediaInfo, signedUrl } from "./media";
 import { adapters } from "./net";
 import { isAlreadyPublished } from "./net/instagram";
-import type { HubEnv, Network, PostStatus, PostVariant, PublishJob, PublishResult, SocialAccount, TokenSet, VariantStatus } from "./types";
+import type { HubEnv, Network, NetworkAdapter, PostStatus, PostVariant, PublishJob, PublishResult, SocialAccount, TokenSet, VariantStatus } from "./types";
 import { validate } from "./validate";
 
 const MIN = 60_000;
@@ -119,7 +119,7 @@ export async function publishTick(env: HubEnv, origin: string, now: number): Pro
       }
       const ready = await prepare(env, v, now);
       if (!ready) continue;
-      await settle(env, v, ready.account, await ready.adapter.status(env, v.remote_ref!, ready.tokens), now, true);
+      await poll(env, v, ready, now);
     } catch (e) {
       await logError(db, "hub-publish", v.id, e, now);
       await db.prepare("UPDATE hub_variants SET next_check_at = ? WHERE id = ? AND status = 'publishing'").bind(now + CHECK_EVERY_MS, v.id).run();
@@ -177,8 +177,19 @@ async function prepare(env: HubEnv, v: VariantRow, now: number) {
 }
 
 // Applies one publish() / status() answer to a variant in 'publishing'. fromStatus: the answer came from status().
+// A LinkedIn video ref's status() is what creates the post: mark it first, so a lost write can never post it twice.
+const POSTING = "posting|";
+async function poll(env: HubEnv, v: VariantRow, ready: { account: SocialAccount; adapter: NetworkAdapter; tokens: TokenSet }, now: number): Promise<void> {
+  const ref = v.remote_ref!;
+  if (ref.startsWith(POSTING)) return fail(env, v, ready.account, CHECK_NETWORK, now, true);
+  if (ref.startsWith("v|")) await env.DB.prepare("UPDATE hub_variants SET remote_ref = ? WHERE id = ?").bind(POSTING + ref, v.id).run();
+  await settle(env, v, ready.account, await ready.adapter.status(env, ref, ready.tokens), now, true);
+}
+
 async function settle(env: HubEnv, v: VariantRow, account: SocialAccount, r: PublishResult, now: number, fromStatus: boolean): Promise<void> {
   const db = env.DB;
+  // status() answered without a post: take the poll() marker off.
+  if (r.ok !== true) await db.prepare("UPDATE hub_variants SET remote_ref = substr(remote_ref, ?) WHERE id = ? AND remote_ref LIKE ?").bind(POSTING.length + 1, v.id, `${POSTING}%`).run();
   if (r.ok === true) {
     const res = await db
       .prepare(
@@ -274,7 +285,7 @@ export async function runPublishJobs(env: HubEnv, origin: string, jobs: PublishJ
       if (v.remote_ref) {
         called = true;
         // The network already took this post once: ask how it went, never publish() again.
-        await settle(env, v, ready.account, await ready.adapter.status(env, v.remote_ref, ready.tokens), now, true);
+        await poll(env, v, ready, now);
         continue;
       }
       const pv = toVariant(v);
