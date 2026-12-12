@@ -28,17 +28,17 @@ export const MANUAL_NOTE = "sent by hand from the inbox";
 const DAY = 24 * 60 * 60 * 1000;
 export const RANGES = { "7d": 7 * DAY, "30d": 30 * DAY, "90d": 90 * DAY, all: Infinity } as const;
 export type Range = keyof typeof RANGES;
-export const RANGE_LABEL: Record<Range, string> = { "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" };
+export const RANGE_LABEL: Record<Range, string> = { "7d": "Últimos 7 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias", all: "Todo o período" };
 
 export function ago(ms: number): string {
   const m = Math.max(0, Math.floor(ms / 60_000));
-  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+  return m < 60 ? `${m}min` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
 export function agoLong(ms: number): string {
   const m = Math.max(0, Math.floor(ms / 60_000));
-  const [n, unit] = m < 60 ? [m, "minute"] : m < 1440 ? [Math.floor(m / 60), "hour"] : [Math.floor(m / 1440), "day"];
-  return m < 1 ? "just now" : `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  const [n, unit] = m < 60 ? [m, "minuto"] : m < 1440 ? [Math.floor(m / 60), "hora"] : [Math.floor(m / 1440), "dia"];
+  return m < 1 ? "agora mesmo" : `há ${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 // Time left to reply to this lead (Instagram's 24h window from their last message), 0 when closed.
@@ -46,7 +46,7 @@ export function windowLeft(lead: Pick<db.Lead, "last_inbound_at">, now: number):
   return lead.last_inbound_at ? Math.max(0, lead.last_inbound_at + db.WINDOW_MS - now) : 0;
 }
 
-const hm = (ms: number) => `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}m`;
+const hm = (ms: number) => `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}min`;
 
 type Named = { username: string | null; first_name: string | null; subscriber_id: string };
 const nameOf = (l: Named) => esc(l.username ? `@${l.username}` : l.first_name || l.subscriber_id);
@@ -66,12 +66,15 @@ const membersOf = (l: { members?: string | null }): Member[] => {
     return [];
   }
 };
-const groupName = (ms: Member[]) => esc(ms.slice(0, 3).map((m) => m.username ?? "someone").join(", ") + (ms.length > 3 ? ` +${ms.length - 3}` : ""));
+const groupName = (ms: Member[]) => esc(ms.slice(0, 3).map((m) => m.username ?? "alguém").join(", ") + (ms.length > 3 ? ` +${ms.length - 3}` : ""));
 const groupAvatar = (cls = "") => `<span class="av grp ${cls}">${icon("users", 20, 1.8)}</span>`;
 // Whether the AI will answer this thread: the master switch, then the lead's own state.
 export const aiState = (aiOn: boolean, status: string) =>
-  status === "flagged" ? "Flagged" : status === "done" ? "Closed" : !aiOn ? "AI off" : status === "paused" ? "Paused" : "AI on";
-const stageName = (s: string) => esc(s.charAt(0).toUpperCase() + s.slice(1).replace("_", " "));
+  status === "flagged" ? "Sinalizada" : status === "done" ? "Encerrada" : !aiOn ? "IA desligada" : status === "paused" ? "Pausada" : "IA ligada";
+// Display names only: the ids are what's stored and compared.
+const STAGE_NAME: Record<string, string> = { opener: "Abertura", lead: "Lead", qualify: "Qualificação", pitch: "Oferta", link_sent: "Link enviado", joined: "Entrou", closed: "Encerrado" };
+const STATUS_NAME: Record<string, string> = { active: "Ativa", paused: "Pausada", flagged: "Sinalizada", done: "Concluída" };
+const stageName = (s: string) => esc(STAGE_NAME[s] ?? s);
 const stageTag = (s: string) => `<span class="stg" style="color:${STAGE_COLOR[s] ?? "#8e8e8e"}">${stageName(s)}</span>`;
 
 // ---------- AI ----------
@@ -79,12 +82,12 @@ const stageTag = (s: string) => `<span class="stg" style="color:${STAGE_COLOR[s]
 // Stage funnel: a lead "reached" a stage if any draft (or its current stage) put it there or further along.
 const FUNNEL = STAGES.filter((s) => s !== "closed");
 const MOVES: Record<(typeof FUNNEL)[number], [label: string, desc: string, pipe: string, icon: string]> = {
-  opener: ["Opener", "First message and the reply", "Leads", "star"],
-  lead: ["Get to know them", "What they make and where they're at", "Engaged", "comment"],
-  qualify: ["Qualify", "Their goal, the gap, and if they're ready", "Qualifying", "hourglass"],
-  pitch: ["Pitch", "The community and why it fits them", "Pitched", "megaphone"],
-  link_sent: ["Link sent", "The Skool link is in their DMs", "Link sent", "send"],
-  joined: ["Joined", "A verified Skool join that came out of the DMs", "Joined", "trophy"],
+  opener: ["Abertura", "Primeira mensagem e a resposta", "Leads", "star"],
+  lead: ["Conhecer", "O que a pessoa faz e em que ponto está", "Engajados", "comment"],
+  qualify: ["Qualificar", "O objetivo, o que falta e se está pronta", "Qualificando", "hourglass"],
+  pitch: ["Oferta", "A comunidade e por que combina com a pessoa", "Oferta feita", "megaphone"],
+  link_sent: ["Link enviado", "O link do Skool está nas DMs da pessoa", "Link enviado", "send"],
+  joined: ["Entrou", "Uma entrada verificada no Skool que veio das DMs", "Entraram", "trophy"],
 };
 
 export function funnel(rows: { subscriber_id: string; stage: string | null }[]): { stage: string; reached: number; through: number }[] {
@@ -167,7 +170,7 @@ export async function aiPage(env: Env, who: Role, range: Range, now: number, sav
 
   const label = RANGE_LABEL[range];
   const stat = (v: number, name: string, ic: string, sub = label) =>
-    `<div class="stat"><div class="lbl">${name}</div><b>${v.toLocaleString("en-US")}</b><small>${sub}</small></div>`;
+    `<div class="stat"><div class="lbl">${name}</div><b>${v.toLocaleString("pt-BR")}</b><small>${sub}</small></div>`;
   const leadRow = (l: Named, line: string, right: string) =>
     `<a class="li" href="/admin/inbox/${esc(l.subscriber_id)}">${avatar(l)}
      <div class="grow"><div class="t">${nameOf(l)}</div>${line ? `<div class="s">${line}</div>` : ""}</div>
@@ -176,7 +179,7 @@ export async function aiPage(env: Env, who: Role, range: Range, now: number, sav
     .map((s, i) => {
       const [, , name, ic] = MOVES[s.stage as keyof typeof MOVES];
       const prev = i ? steps[i - 1].reached : s.reached;
-      const pct = prev ? ((100 * s.reached) / prev).toFixed(1) : "0.0";
+      const pct = prev ? ((100 * s.reached) / prev).toFixed(1).replace(".", ",") : "0,0";
       return `<div><div class="lbl">${name}</div><span class="ic">${icon(ic, 14)}</span><div class="n">${s.reached}</div>
         <span class="pct" style="border-color:${STAGE_COLOR[s.stage]}">${i ? pct : "100"}%</span></div>`;
     })
@@ -185,51 +188,51 @@ export async function aiPage(env: Env, who: Role, range: Range, now: number, sav
     `<div class="row"><span><b>${esc(title)}</b><br><small>${esc(line)}</small></span><span class="st">${right}</span></div>`;
   const aiOn = env.AUTOPILOT === "true";
   const ranges = (Object.keys(RANGES) as Range[])
-    .map((r) => `<a href="?range=${r}"${r === range ? ' class="on" aria-current="true"' : ""} aria-label="${RANGE_LABEL[r]}"><span class="w">${r === "all" ? "All time" : r.replace("d", " days")}</span><span class="n">${r === "all" ? "All" : r}</span></a>`)
+    .map((r) => `<a href="?range=${r}"${r === range ? ' class="on" aria-current="true"' : ""} aria-label="${RANGE_LABEL[r]}"><span class="w">${r === "all" ? "Todo o período" : r.replace("d", " dias")}</span><span class="n">${r === "all" ? "Tudo" : r}</span></a>`)
     .join("");
   const aiRows = [
-    waiting.broken ? problemRow("AI not answering", `${waiting.broken} leads wrote 30+ min ago and the AI is on for them, but nothing was drafted.`, "now") : "",
-    waiting.offWaiting ? problemRow("AI is off", `${waiting.offWaiting} leads wrote 30+ min ago and nobody has answered them.`, "now") : "",
+    waiting.broken ? problemRow("A IA não está respondendo", `${waiting.broken} leads escreveram há mais de 30 min e a IA está ligada para eles, mas nada foi redigido.`, "agora") : "",
+    waiting.offWaiting ? problemRow("A IA está desligada", `${waiting.offWaiting} leads escreveram há mais de 30 min e ninguém respondeu.`, "agora") : "",
   ].join("");
   // No script or no API key yet: the switch says what's missing and can't be turned on (turning off always works).
   const blocker = aiBlocker(env);
   const canSwitch = aiOn || !blocker;
   return page(
     "AI",
-    `<div class="card aisw"><div><h2>AI replies ${aiOn ? "on" : "off"}</h2><p class="sub">${
+    `<div class="card aisw"><div><h2>Respostas da IA ${aiOn ? "ligadas" : "desligadas"}</h2><p class="sub">${
       blocker && !aiOn
-        ? `${esc(blocker)} Everything else works without it: automations still run and you reply from the Inbox.`
+        ? `${esc(blocker)} Todo o resto funciona sem ela: as automações continuam rodando e você responde pela Caixa de entrada.`
         : aiOn
-          ? "The AI answers DMs on its own within seconds, in your voice, from your script."
-          : "The AI writes nothing. Automations still run and you reply from the Inbox. You can turn it on for one conversation from its thread."
+          ? "A IA responde as DMs sozinha em segundos, na sua voz, seguindo o seu roteiro."
+          : "A IA não escreve nada. As automações continuam rodando e você responde pela Caixa de entrada. Dá para ligá-la em uma única conversa, dentro dela."
     }</p></div>
-<form method="post" action="/admin/ai"><button type="${who === "admin" && canSwitch ? "submit" : "button"}" aria-pressed="${aiOn}"${canSwitch ? "" : " disabled"}>${aiOn ? "Turn off" : canSwitch ? "Turn on" : "Not set up yet"}<span class="tog${aiOn ? " on" : ""}"></span></button></form></div>
+<form method="post" action="/admin/ai"><button type="${who === "admin" && canSwitch ? "submit" : "button"}" aria-pressed="${aiOn}"${canSwitch ? "" : " disabled"}>${aiOn ? "Desligar" : canSwitch ? "Ligar" : "Ainda não configurada"}<span class="tog${aiOn ? " on" : ""}"></span></button></form></div>
 <div class="stats">${[
-      stat(conversations, "Conversations", "users"),
-      stat(aiSent, "AI messages sent", "bot", who === "admin" ? `$${spend.toFixed(2)} in AI · ${label}` : label),
-      stat(linksSent, "Skool links sent", "link"),
-      stat(clicks?.n ?? 0, "Link clicks", "click", clicks?.people ? `${clicks.people} ${clicks.people === 1 ? "person" : "people"} · ${label}` : label),
-      stat(handoffs.length, "Handoffs waiting", "hand", "Right now"),
-      stat(flagged, "Flagged", "flag", "Right now"),
+      stat(conversations, "Conversas", "users"),
+      stat(aiSent, "Mensagens enviadas pela IA", "bot", who === "admin" ? `US$ ${spend.toFixed(2).replace(".", ",")} em IA · ${label}` : label),
+      stat(linksSent, "Links do Skool enviados", "link"),
+      stat(clicks?.n ?? 0, "Cliques no link", "click", clicks?.people ? `${clicks.people} ${clicks.people === 1 ? "pessoa" : "pessoas"} · ${label}` : label),
+      stat(handoffs.length, "Passagens aguardando", "hand", "Neste momento"),
+      stat(flagged, "Sinalizados", "flag", "Neste momento"),
     ].join("")}</div>
-${aiRows ? `<div class="card flush"><div class="ch"><div><h2>Needs attention</h2><p>Leads who wrote a while ago and got no answer.</p></div></div>${aiRows}</div>` : ""}
-<div class="card flush"><div class="ch"><div><h2>Handoffs</h2><p>Conversations your AI passed to you that are waiting for your reply.</p></div>
-  <div style="text-align:right"><span class="big">${handoffs.length}</span> <span class="amber">waiting</span></div></div>
-${handoffs.map((h) => leadRow(h, esc(previewText(h.last_text).slice(0, 140)), agoLong(now - h.last_at))).join("") || '<div class="empty">Nobody waiting on you.</div>'}</div>
-<div class="card"><div class="ch"><div><h2>Setting moves</h2><p>Every lead active in this range, by the furthest move they reached.${closed ? ` ${closed} closed out.` : ""}</p></div>
-  <a href="/admin/inbox">Open the inbox →</a></div>
+${aiRows ? `<div class="card flush"><div class="ch"><div><h2>Precisa de atenção</h2><p>Leads que escreveram há um tempo e ficaram sem resposta.</p></div></div>${aiRows}</div>` : ""}
+<div class="card flush"><div class="ch"><div><h2>Passagens para humano</h2><p>Conversas que a IA passou para você e que aguardam a sua resposta.</p></div>
+  <div style="text-align:right"><span class="big">${handoffs.length}</span> <span class="amber">aguardando</span></div></div>
+${handoffs.map((h) => leadRow(h, esc(previewText(h.last_text).slice(0, 140)), agoLong(now - h.last_at))).join("") || '<div class="empty">Ninguém esperando por você.</div>'}</div>
+<div class="card"><div class="ch"><div><h2>Etapas da conversa</h2><p>Todo lead ativo no período, pela etapa mais avançada que alcançou.${closed ? ` Encerrados: ${closed}.` : ""}</p></div>
+  <a href="/admin/inbox">Abrir a caixa de entrada →</a></div>
 ${flowChart(steps, Object.fromEntries(steps.map((s) => [s.stage, MOVES[s.stage as keyof typeof MOVES][0]])), STAGE_COLOR)}
-<p class="foot-note">From Get to know them on, bar height is to scale (the openers lead in). Hover or tap a move for how many made it through.</p>
+<p class="foot-note">A partir de Conhecer, a altura das barras está em escala (a abertura é só a entrada). Passe o mouse ou toque em uma etapa para ver quantos avançaram.</p>
 <div class="pipe">${pipe}</div></div>
-<div class="card flush"><div class="ch"><div><h2>Links</h2><p>Who opened the ${esc(COMMUNITY)} link your AI sent. Link previews are not counted.</p></div></div>
+<div class="card flush"><div class="ch"><div><h2>Links</h2><p>Quem abriu o link ${esc(COMMUNITY)} que a IA enviou. Prévias de link não contam.</p></div></div>
 ${
-  recentClicks.map((c) => leadRow(c, `opened ${c.n}×`, agoLong(now - c.at))).join("") ||
-  `<div class="empty">${trackOn ? "No clicks in this range yet." : 'Link tracking is off. <a href="/admin/settings">Turn on Track link clicks in Settings</a> to count who opens your link.'}</div>`
+  recentClicks.map((c) => leadRow(c, `abriu ${c.n}×`, agoLong(now - c.at))).join("") ||
+  `<div class="empty">${trackOn ? "Nenhum clique no período ainda." : 'O rastreio de links está desligado. <a href="/admin/settings">Ative Rastrear cliques no link em Configurações</a> para contar quem abre o seu link.'}</div>`
 }</div>
 ${who === "admin" ? await aiSettings(env, saved) : ""}`,
     who,
     env,
-    { actions: `<nav class="seg" aria-label="Date range">${ranges}</nav>` },
+    { actions: `<nav class="seg" aria-label="Período">${ranges}</nav>` },
   );
 }
 
@@ -306,20 +309,20 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
   };
   const tab = (text: string, k: "status" | "", v: string, on: boolean) => `<a class="${on ? "on" : ""}" href="${esc(chipHref(k, v))}">${text}</a>`;
   const tabs = [
-    tab("All", "", "", !status),
-    tab("Active", "status", "active", status === "active"),
-    tab("Paused", "status", "paused", status === "paused"),
-    tab("Flagged", "status", "flagged", status === "flagged"),
-    tab("Done", "status", "done", status === "done"),
+    tab("Todas", "", "", !status),
+    tab("Ativas", "status", "active", status === "active"),
+    tab("Pausadas", "status", "paused", status === "paused"),
+    tab("Sinalizadas", "status", "flagged", status === "flagged"),
+    tab("Concluídas", "status", "done", status === "done"),
   ].join("");
   // Stage options open the same URLs the stage chips did; "Any stage" keeps the status tab.
-  const stageSelect = `<select aria-label="Stage" onchange="location.href=this.value"><option value="${esc(chipHref(status ? "status" : "", status))}">Any stage</option>${STAGES.map(
+  const stageSelect = `<select aria-label="Etapa" onchange="location.href=this.value"><option value="${esc(chipHref(status ? "status" : "", status))}">Qualquer etapa</option>${STAGES.map(
     (s) => `<option value="${esc(chipHref("stage", s))}"${stage === s ? " selected" : ""}>${stageName(s)}</option>`,
   ).join("")}</select>`;
   const tagSelect = allTags.length
     ? `<form method="get">${search ? `<input type="hidden" name="q" value="${esc(search)}">` : ""}${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
         stage ? `<input type="hidden" name="stage" value="${esc(stage)}">` : ""
-      }<select name="tag" aria-label="Tag" onchange="this.form.submit()"><option value="">Any tag</option>${allTags
+      }<select name="tag" aria-label="Etiqueta" onchange="this.form.submit()"><option value="">Qualquer etiqueta</option>${allTags
         .map((t) => `<option${t.tag === tag ? " selected" : ""}>${esc(t.tag)}</option>`)
         .join("")}</select></form>`
     : "";
@@ -328,33 +331,33 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
     .map((l) => {
       const group = db.isGroup(l.subscriber_id) ? membersOf(l) : null;
       const by = group && l.last_role === "lead" ? group.find((m) => m.id === l.last_sender)?.username : null;
-      const last = l.last_text ? `${l.last_role === "bot" ? "You: " : by ? `${esc(by)}: ` : ""}${esc(previewText(l.last_text).slice(0, 90))}` : "";
-      const ai = group ? "Group" : aiState(aiOn, l.status);
-      // AI on / AI off just repeat the master switch, so only screen readers get them; Paused/Flagged/Closed show.
-      const aiCls = ai.startsWith("AI") ? "sr" : ai.toLowerCase();
+      const last = l.last_text ? `${l.last_role === "bot" ? "Você: " : by ? `${esc(by)}: ` : ""}${esc(previewText(l.last_text).slice(0, 90))}` : "";
+      const ai = group ? "Grupo" : aiState(aiOn, l.status);
+      // IA ligada / IA desligada just repeat the master switch, so only screen readers get them; Paused/Flagged/Closed show.
+      const aiCls = group ? "group" : l.status === "flagged" ? "flagged" : l.status === "done" ? "closed" : ai.startsWith("IA") ? "sr" : "paused";
       const waiting = l.waiting === 1 && l.status !== "done"; // a handoff's hold-on line still leaves them waiting
       return `<a class="conv${lead?.subscriber_id === l.subscriber_id ? " on" : ""}${waiting ? " unread" : ""}" href="/admin/inbox/${esc(l.subscriber_id)}${esc(fq)}"><span class="avw">${group ? groupAvatar() : avatar(l)}${
-        windowLeft(l, now) ? '<i class="wo" title="Reply window open"></i>' : ""
+        windowLeft(l, now) ? '<i class="wo" title="Janela de resposta aberta"></i>' : ""
       }</span>
         <div class="grow"><div class="top1"><b>${group ? groupName(group) : nameOf(l)}</b>${group ? "" : stageTag(l.stage)}</div>
         <div class="prev"><span class="ai ${aiCls}">${ai}</span><span class="txt">${last}</span>${l.last_at ? `<span class="when">${ago(now - l.last_at)}</span>` : ""}</div></div>${
-          waiting ? '<i class="ud" title="Waiting on a reply"></i>' : ""
+          waiting ? '<i class="ud" title="Aguardando resposta"></i>' : ""
         }</a>`;
     })
     .join("");
 
-  const list = `<section class="pane ib-list"><div class="lh"><h1>Inbox</h1>
+  const list = `<section class="pane ib-list"><div class="lh"><h1>Caixa de entrada</h1>
     <nav class="tabs">${tabs}</nav>
     <form method="get" class="srch">${icon("search")}
-    <input name="q" value="${esc(search)}" placeholder="Search @username" aria-label="Search">${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
+    <input name="q" value="${esc(search)}" placeholder="Buscar @usuário" aria-label="Buscar">${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
       stage ? `<input type="hidden" name="stage" value="${esc(stage)}">` : ""
     }${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ""}</form>
-    <div class="count"><span>${total === null ? "" : `${total.toLocaleString("en-US")} conversation${total === 1 ? "" : "s"}`}</span><span class="fl">${stageSelect}${tagSelect}</span></div></div>
-    <div class="convs">${rows || '<div class="empty" style="padding:16px 24px">No conversations match.</div>'}${pager(q, pageNo, more)}</div></section>`;
+    <div class="count"><span>${total === null ? "" : `${total.toLocaleString("pt-BR")} conversa${total === 1 ? "" : "s"}`}</span><span class="fl">${stageSelect}${tagSelect}</span></div></div>
+    <div class="convs">${rows || '<div class="empty" style="padding:16px 24px">Nenhuma conversa encontrada.</div>'}${pager(q, pageNo, more)}</div></section>`;
 
   const body = lead
     ? await threadPanes(env, lead, now, q.get("msg"), fq)
-    : `<section class="pane ib-thread"><div class="placeholder"><span class="ring">${icon("send", 44, 1.4)}</span><b>Your messages</b>Select a conversation to start chatting</div></section>`;
+    : `<section class="pane ib-thread"><div class="placeholder"><span class="ring">${icon("send", 44, 1.4)}</span><b>Suas mensagens</b>Selecione uma conversa para começar</div></section>`;
   const res = await page("Inbox", `${THREAD_ASSETS}<div class="ib${lead ? " open" : ""}">${list}${body}</div>${INBOX_JS}`, who, env);
   res.headers.set("Vary", "X-Inbox"); // the browser must never show a panes-only copy as the page (back / forward)
   return res;
@@ -368,7 +371,7 @@ function pager(q: URLSearchParams, pageNo: number, more: boolean): string {
     return `/admin/inbox${p.toString() ? `?${p}` : ""}`;
   };
   if (!pageNo && !more) return "";
-  return `<div class="pager">${pageNo ? `<a href="${esc(href(pageNo - 1))}">Newer</a>` : "<span></span>"}${more ? `<a href="${esc(href(pageNo + 1))}">Older</a>` : ""}</div>`;
+  return `<div class="pager">${pageNo ? `<a href="${esc(href(pageNo - 1))}">Mais recentes</a>` : "<span></span>"}${more ? `<a href="${esc(href(pageNo + 1))}">Mais antigas</a>` : ""}</div>`;
 }
 
 async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | null, fq: string): Promise<string> {
@@ -412,7 +415,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
       ownThread.add(r.subscriber_id);
     }
   }
-  const who = (m: MediaRow) => (group ? (m.sender ? people.get(m.sender) : undefined) ?? { subscriber_id: "?", username: null, first_name: "Member" } : lead);
+  const who = (m: MediaRow) => (group ? (m.sender ? people.get(m.sender) : undefined) ?? { subscriber_id: "?", username: null, first_name: "Membro" } : lead);
   // Swipe-to-reply: the messages being answered, from this page of the thread or looked up when they're older.
   // Keyed by id and by midKey too: after a switch of login, a reply's id for the original isn't the one we stored.
   const byMid = new Map<string, MediaRow>();
@@ -432,7 +435,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
       .all<MediaRow>();
     results.forEach(remember);
   }
-  const replyName = lead.first_name?.trim().split(/\s+/)[0] || lead.username || "They";
+  const replyName = lead.first_name?.trim().split(/\s+/)[0] || lead.username || "Contato";
   // IG-style: a centered time above the first message and after any hour-long gap; the sender's picture by the
   // last bubble of each of their runs (same sender, under 10 minutes apart), and in a group their name over the first.
   const same = (a: MediaRow | undefined, b: MediaRow) => Boolean(a && a.role === b.role && (a.sender ?? null) === (b.sender ?? null));
@@ -445,7 +448,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
       const head = group && m.role === "lead" && (!same(prev, m) || m.created_at - (prev?.created_at ?? 0) > 10 * 60_000);
       const p = who(m);
       const quote = m.reply_to ? quoteHtml(m, original(m.reply_to) ?? null, replyName) : "";
-      return `${stamp ? `<time data-t="${m.created_at}"></time>` : ""}${head ? `<div class="gs">${esc(p.username || p.first_name || "Member")}</div>` : ""}${quote}${messageHtml(
+      return `${stamp ? `<time data-t="${m.created_at}"></time>` : ""}${head ? `<div class="gs">${esc(p.username || p.first_name || "Membro")}</div>` : ""}${quote}${messageHtml(
         m,
         m.mid ? media.get(m.mid) : undefined,
         tail ? avatar(p, "xs") : "",
@@ -454,45 +457,45 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     })
     .join("");
   const tagChips = tags
-    .map((t) => `<span class="chip">${esc(t.tag)}<button formaction="/admin/inbox/${id}/untag" name="tag" value="${esc(t.tag)}" title="Remove">×</button></span>`)
+    .map((t) => `<span class="chip">${esc(t.tag)}<button formaction="/admin/inbox/${id}/untag" name="tag" value="${esc(t.tag)}" title="Remover">×</button></span>`)
     .join("");
 
   const aiToggle = group
     ? ""
     : `<form method="post">${keep}${
         env.AUTOPILOT === "true"
-          ? `<button class="aitog" formaction="/admin/inbox/${id}/${paused ? "resume" : "pause"}" title="${paused ? "Turn the AI back on for this conversation" : "Stop the AI on this conversation"}">
-      <span class="tog${paused ? "" : " on"}"></span><span class="lbl">${paused ? "Paused here" : "AI on"}</span></button>`
-          : `<button class="aitog" formaction="/admin/inbox/${id}/ai" title="${soloOn ? "Turn the AI off for this conversation" : "Master switch is off: turn the AI on for just this conversation"}">
-      <span class="tog${soloOn ? " on" : ""}"></span><span class="lbl">${soloOn ? "AI on here" : "AI off · turn on here"}</span></button>`
+          ? `<button class="aitog" formaction="/admin/inbox/${id}/${paused ? "resume" : "pause"}" title="${paused ? "Religar a IA nesta conversa" : "Parar a IA nesta conversa"}">
+      <span class="tog${paused ? "" : " on"}"></span><span class="lbl">${paused ? "Pausada aqui" : "IA ligada"}</span></button>`
+          : `<button class="aitog" formaction="/admin/inbox/${id}/ai" title="${soloOn ? "Desligar a IA nesta conversa" : "A chave geral está desligada: ligar a IA só nesta conversa"}">
+      <span class="tog${soloOn ? " on" : ""}"></span><span class="lbl">${soloOn ? "IA ligada aqui" : "IA desligada · ligar aqui"}</span></button>`
       }</form>`;
   // Instagram's Send API only reaches one person, so a group is read-only here.
   const compose = group
-    ? `<div class="compose"><div class="note">Group chat: Instagram's API can't send to groups, so reply in the Instagram app. The AI never answers here.</div></div>`
+    ? `<div class="compose"><div class="note">Conversa em grupo: a API do Instagram não envia para grupos, então responda pelo app do Instagram. A IA nunca responde aqui.</div></div>`
     : `<div class="compose"><form id="rxf" method="post" action="/admin/inbox/${id}/react" hidden>${keep}<input name="mid"><input name="emoji"></form>
-  <div class="rpbar" data-name="${esc(lead.first_name || lead.username || "them")}" hidden><div class="rp-t"><div class="rp-to"></div><div class="rp-q"></div></div>
-    <button type="button" onclick="unrp()" aria-label="Cancel reply" title="Cancel reply">${X_ICON}</button></div>
+  <div class="rpbar" data-name="${esc(lead.first_name || lead.username || "contato")}" hidden><div class="rp-t"><div class="rp-to"></div><div class="rp-q"></div></div>
+    <button type="button" onclick="unrp()" aria-label="Cancelar resposta" title="Cancelar resposta">${X_ICON}</button></div>
   <form class="cbox" method="post" action="/admin/inbox/${id}/reply" onsubmit="return csend(this)">${keep}<input type="hidden" name="reply_to">
-    <button type="button" class="c-emo" onclick="emo(this)" aria-label="Choose an emoji" title="Choose an emoji"${left ? "" : " disabled"}>${EMOJI_ICON}</button>
-    <textarea name="bubbles" rows="1" oninput="cgrow(this)" onkeydown="ckey(event,this)" placeholder="${left ? "Message..." : "Reply window closed"}"${left ? "" : " disabled"}></textarea>
-    ${left ? `<button class="c-send" aria-label="Send" title="Send">${SEND_ICON}</button>` : ""}</form>
-  <div class="note">${left ? `${hm(left)} left in the reply window · {{SKOOL_LINK}} works` : "Reply window closed: Instagram only allows replies within 24h of their last message."}</div></div>`;
+    <button type="button" class="c-emo" onclick="emo(this)" aria-label="Escolher um emoji" title="Escolher um emoji"${left ? "" : " disabled"}>${EMOJI_ICON}</button>
+    <textarea name="bubbles" rows="1" oninput="cgrow(this)" onkeydown="ckey(event,this)" placeholder="${left ? "Mensagem..." : "Janela de resposta fechada"}"${left ? "" : " disabled"}></textarea>
+    ${left ? `<button class="c-send" aria-label="Enviar" title="Enviar">${SEND_ICON}</button>` : ""}</form>
+  <div class="note">${left ? `Restam ${hm(left)} na janela de resposta · {{SKOOL_LINK}} funciona` : "Janela de resposta fechada: o Instagram só permite responder até 24h depois da última mensagem da pessoa."}</div></div>`;
 
   const thread = `<section class="pane ib-thread">
-  <div class="th-head"><a class="back ibtn" href="/admin/inbox${esc(fq)}" aria-label="Back to inbox">${icon("back", 26, 2)}</a>
-    <a class="who" onclick="info()" title="Details">${group ? groupAvatar() : avatar(lead)}<div style="min-width:0"><b>${group ? groupName(group) : esc(lead.first_name || lead.username || lead.subscriber_id)}</b>
-    <small>${group ? `Group · ${group.length + 1} people` : lead.username ? `@${esc(lead.username)}` : esc(lead.subscriber_id)}${lead.test ? " · test" : ""}</small></div></a>
+  <div class="th-head"><a class="back ibtn" href="/admin/inbox${esc(fq)}" aria-label="Voltar para a caixa de entrada">${icon("back", 26, 2)}</a>
+    <a class="who" onclick="info()" title="Detalhes">${group ? groupAvatar() : avatar(lead)}<div style="min-width:0"><b>${group ? groupName(group) : esc(lead.first_name || lead.username || lead.subscriber_id)}</b>
+    <small>${group ? `Grupo · ${group.length + 1} pessoas` : lead.username ? `@${esc(lead.username)}` : esc(lead.subscriber_id)}${lead.test ? " · teste" : ""}</small></div></a>
     ${aiToggle}
-    <button type="button" class="ibtn" onclick="info()" title="Details" aria-label="Details">${icon("info", 24, 1.8)}</button></div>
+    <button type="button" class="ibtn" onclick="info()" title="Detalhes" aria-label="Detalhes">${icon("info", 24, 1.8)}</button></div>
   ${msg ? `<div class="err">${esc(msg)}</div>` : ""}
-  <div class="msgs">${msgs || '<div class="placeholder">No messages yet.</div>'}${typing ? '<div class="m bot typing" title="The AI is writing"><i></i><i></i><i></i></div>' : ""}</div>
+  <div class="msgs">${msgs || '<div class="placeholder">Nenhuma mensagem ainda.</div>'}${typing ? '<div class="m bot typing" title="A IA está escrevendo"><i></i><i></i><i></i></div>' : ""}</div>
   ${compose}
 </section>`;
 
   const kv = (k: string, v: string, cls = "") => `<div class="kv${cls}"><span>${k}</span><span>${v}</span></div>`;
-  const tagsSec = `<div class="sd"><h4>Tags</h4><div class="chips"><form method="post">${keep}${tagChips}</form>
-    <form method="post" action="/admin/inbox/${id}/tag">${keep}<span class="addtag">${icon("plus", 12)}<input name="tag" placeholder="Add tag" aria-label="Add tag"></span></form></div></div>`;
-  const sideHead = `<aside class="pane ib-side"><div class="sd-h">Details<button type="button" class="ibtn" onclick="info()" aria-label="Close details">${icon("close", 22, 1.8)}</button></div>`;
+  const tagsSec = `<div class="sd"><h4>Etiquetas</h4><div class="chips"><form method="post">${keep}${tagChips}</form>
+    <form method="post" action="/admin/inbox/${id}/tag">${keep}<span class="addtag">${icon("plus", 12)}<input name="tag" placeholder="Nova etiqueta" aria-label="Adicionar etiqueta"></span></form></div></div>`;
+  const sideHead = `<aside class="pane ib-side"><div class="sd-h">Detalhes<button type="button" class="ibtn" onclick="info()" aria-label="Fechar detalhes">${icon("close", 22, 1.8)}</button></div>`;
   // A member with a thread of their own links to it; anyone else to their Instagram.
   const memberRow = (m: Member) =>
     `<a class="mem" href="${ownThread.has(m.id) ? `/admin/inbox/${esc(m.id)}` : `https://instagram.com/${esc(m.username ?? "")}`}"${ownThread.has(m.id) ? "" : ' target="_blank" rel="noopener"'}>${avatar(
@@ -501,27 +504,27 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     )}<span>@${esc(m.username ?? m.id)}</span></a>`;
   const side = group
     ? `${sideHead}
-  <div class="sd-b"><div class="sd-who">${groupAvatar("lg")}<b>${groupName(group)}</b><span>Group chat · the AI never answers here</span></div>
-  <div class="sd"><h4>Members · ${group.length + 1} with you</h4>${group.map(memberRow).join("")}</div>
+  <div class="sd-b"><div class="sd-who">${groupAvatar("lg")}<b>${groupName(group)}</b><span>Conversa em grupo · a IA nunca responde aqui</span></div>
+  <div class="sd"><h4>Membros · ${group.length + 1} com você</h4>${group.map(memberRow).join("")}</div>
   ${tagsSec}
-  <div class="sd"><h4>Activity</h4>${kv("Messages", String(history.length))}${kv("First seen", `<time data-t="${lead.created_at}"></time>`)}</div></div></aside>`
+  <div class="sd"><h4>Atividade</h4>${kv("Mensagens", String(history.length))}${kv("Primeiro contato", `<time data-t="${lead.created_at}"></time>`)}</div></div></aside>`
     : `${sideHead}
   <div class="sd-b"><div class="sd-who">${avatar(lead, "lg")}<b>${esc(lead.first_name || lead.username || "")}</b>
   ${lead.username ? `<a href="https://instagram.com/${esc(lead.username)}" target="_blank" rel="noopener">@${esc(lead.username)}</a>` : ""}
   ${stageTag(lead.stage)}</div>
-  <div class="sd"><h4>Setter</h4>${kv("AI", aiState(env.AUTOPILOT === "true" || lead.ai_on === 1, lead.status))}${kv("Status", esc(lead.status))}${kv("Reply window", left ? hm(left) : "Closed")}</div>
+  <div class="sd"><h4>Setter</h4>${kv("IA", aiState(env.AUTOPILOT === "true" || lead.ai_on === 1, lead.status))}${kv("Status", esc(STATUS_NAME[lead.status] ?? lead.status))}${kv("Janela de resposta", left ? hm(left) : "Fechada")}</div>
   ${tagsSec}
-  <div class="sd"><h4>Activity</h4>${kv("AI note", aiNote ? esc(aiNote.note) : "None", aiNote ? " blk" : "")}${kv(
-    "Link clicks",
-    clicks?.n ? `${clicks.n}× · ${ago(now - (clicks.at ?? now))} ago` : "0",
-  )}${kv("Messages", String(history.length))}${kv("First seen", `<time data-t="${lead.created_at}"></time>`)}</div></div></aside>`;
+  <div class="sd"><h4>Atividade</h4>${kv("Nota da IA", aiNote ? esc(aiNote.note) : "Nenhuma", aiNote ? " blk" : "")}${kv(
+    "Cliques no link",
+    clicks?.n ? `${clicks.n}× · há ${ago(now - (clicks.at ?? now))}` : "0",
+  )}${kv("Mensagens", String(history.length))}${kv("Primeiro contato", `<time data-t="${lead.created_at}"></time>`)}</div></div></aside>`;
   return thread + side;
 }
 
 // The owner's reply from the inbox goes through sendDraft like any send: same 24h rule, same {{SKOOL_LINK}} fill.
 // Returns an error to show, or null when it went out.
 export async function manualReply(env: Env, lead: db.Lead, bubbles: string[], now: number, replyTo?: string): Promise<string | null> {
-  if (!windowLeft(lead, now)) return "Not sent: the 24h reply window is closed.";
+  if (!windowLeft(lead, now)) return "Não enviada: a janela de resposta de 24h está fechada.";
   const last = await env.DB.prepare(`SELECT MAX(id) id FROM messages WHERE subscriber_id = ?1`).bind(lead.subscriber_id).first<{ id: number | null }>();
   await env.DB.prepare(`UPDATE drafts SET status = 'superseded' WHERE subscriber_id = ?1 AND status = 'pending'`).bind(lead.subscriber_id).run();
   const draft = await env.DB.prepare(
@@ -534,7 +537,7 @@ export async function manualReply(env: Env, lead: db.Lead, bubbles: string[], no
   if (after?.status === "sent") return null;
   // A failed hand reply stays here, in the thread.
   await db.setDraftStatus(env.DB, draft!.id, "rejected", after?.error ?? after?.status ?? null);
-  return `Not sent: ${after?.error ?? after?.status}`;
+  return `Não enviada: ${after?.error ?? after?.status}`;
 }
 
 // ---------- Live updates ----------
@@ -608,28 +611,28 @@ export async function settingsPage(env: Env, saved: boolean): Promise<Response> 
   const { opt, sec } = settingsBits(c);
   return page(
     "Settings",
-    `<form id="set" method="post" action="/admin/settings" oninput="document.getElementById('save').textContent='Save'"><input type="hidden" name="section" value="general">
+    `<form id="set" method="post" action="/admin/settings" oninput="document.getElementById('save').textContent='Salvar'"><input type="hidden" name="section" value="general">
 ${sec(
   "user",
-  "Account",
-  "Instagram and the link you send",
-  `<div class="opt"><div><div class="t">Instagram account</div><div class="d">The account FewChat sends from. Reconnect if the token ever expires.</div></div><a href="/auth/start">Reconnect</a></div>
-  <label style="margin-top:14px">Your link ({{SKOOL_LINK}} in automations and AI replies)</label><input type="url" name="skool_link" value="${esc(c.skool_link)}" required>`,
+  "Conta",
+  "Instagram e o link que você envia",
+  `<div class="opt"><div><div class="t">Conta do Instagram</div><div class="d">A conta pela qual o FewChat envia. Reconecte se o token expirar.</div></div><a href="/auth/start">Reconectar</a></div>
+  <label style="margin-top:14px">Seu link ({{SKOOL_LINK}} nas automações e nas respostas da IA)</label><input type="url" name="skool_link" value="${esc(c.skool_link)}" required>`,
 )}
 ${sec(
   "click",
   "Links",
-  "Count who opens the link you send",
+  "Conte quem abre o link que você envia",
   opt(
     "track_links",
-    "Track link clicks",
-    "Your link goes out as a short FewChat link, so you can see who opened it. Instagram's link preview is not counted. The message shows the FewChat address instead of the real one.",
+    "Rastrear cliques no link",
+    "Seu link sai como um link curto do FewChat, para você ver quem abriu. A prévia de link do Instagram não conta. A mensagem mostra o endereço do FewChat no lugar do verdadeiro.",
   ),
 )}
 </form>`,
     "admin",
     env,
-    { actions: `<button id="save" form="set">${saved ? "Saved" : "Save"}</button>` },
+    { actions: `<button id="save" form="set">${saved ? "Salvo" : "Salvar"}</button>` },
   );
 }
 
@@ -639,29 +642,29 @@ async function aiSettings(env: Env, saved: boolean): Promise<string> {
   const { opt, sec } = settingsBits(c);
   const inMinutes = c.reply_delay_max_s > 0 && c.reply_delay_min_s % 60 === 0 && c.reply_delay_max_s % 60 === 0;
   const div = inMinutes ? 60 : 1;
-  return `<form method="post" action="/admin/settings" oninput="document.getElementById('save-ai').textContent='Save'"><input type="hidden" name="section" value="ai">
+  return `<form method="post" action="/admin/settings" oninput="document.getElementById('save-ai').textContent='Salvar'"><input type="hidden" name="section" value="ai">
 ${sec(
   "bot",
-  "How the AI replies",
-  "Pacing, and what it does when you step in",
-  `<div class="opt hl"><div class="t">${icon("clock", 15)} Response time</div>
-    <div class="d">Random delay before the AI replies (feels more human)</div>
-    <div class="inl"><input type="number" min="0" name="reply_delay_min_s" value="${c.reply_delay_min_s / div}"> to <input type="number" min="0" name="reply_delay_max_s" value="${
+  "Como a IA responde",
+  "Ritmo, e o que ela faz quando você entra na conversa",
+  `<div class="opt hl"><div class="t">${icon("clock", 15)} Tempo de resposta</div>
+    <div class="d">Espera aleatória antes de a IA responder (soa mais humano)</div>
+    <div class="inl"><input type="number" min="0" name="reply_delay_min_s" value="${c.reply_delay_min_s / div}"> a <input type="number" min="0" name="reply_delay_max_s" value="${
       c.reply_delay_max_s / div
-    }"><select name="delay_unit"><option value="seconds"${inMinutes ? "" : " selected"}>seconds</option><option value="minutes"${inMinutes ? " selected" : ""}>minutes</option></select></div></div>
-  ${opt("pause_on_manual_reply", "Pause AI when you reply yourself", "The AI turns off for that conversation so it doesn't talk over you.")}
-  <div class="opt"><div><div class="t">Resume AI after</div><div class="d">The AI takes over again after this wait, unless you've replied again. 0 = stay paused.</div></div>
-  <div class="inl" style="margin:0"><input type="number" min="0" step="0.5" name="auto_resume_hours" value="${c.auto_resume_hours}"> hours</div></div>
-  <div class="opt"><div></div><button id="save-ai" style="margin:0">${saved ? "Saved" : "Save"}</button></div>`,
+    }"><select name="delay_unit"><option value="seconds"${inMinutes ? "" : " selected"}>segundos</option><option value="minutes"${inMinutes ? " selected" : ""}>minutos</option></select></div></div>
+  ${opt("pause_on_manual_reply", "Pausar a IA quando você responder", "A IA se desliga naquela conversa para não falar por cima de você.")}
+  <div class="opt"><div><div class="t">Retomar a IA depois de</div><div class="d">A IA reassume após essa espera, a menos que você tenha respondido de novo. 0 = continua pausada.</div></div>
+  <div class="inl" style="margin:0"><input type="number" min="0" step="0.5" name="auto_resume_hours" value="${c.auto_resume_hours}"> horas</div></div>
+  <div class="opt"><div></div><button id="save-ai" style="margin:0">${saved ? "Salvo" : "Salvar"}</button></div>`,
 )}
 </form>
 ${sec(
   "sparkles",
-  "What the AI learned",
-  "When the AI hands you a question and you answer it yourself, it saves your answer here and uses it with everyone after. One fact per line: edit or delete anything.",
-  `<form method="post" action="/admin/settings/learned"><textarea name="learned" rows="8" placeholder="Nothing yet.">${esc((await db.getSetting(env.DB, "learned_knowledge")) ?? "")}</textarea><button>Save</button></form>`,
+  "O que a IA aprendeu",
+  "Quando a IA passa uma pergunta para você e você responde, ela guarda a sua resposta aqui e a usa com todos depois. Um fato por linha: edite ou apague o que quiser.",
+  `<form method="post" action="/admin/settings/learned"><textarea name="learned" rows="8" placeholder="Nada ainda.">${esc((await db.getSetting(env.DB, "learned_knowledge")) ?? "")}</textarea><button>Salvar</button></form>`,
 )}
-${sec("users", "Friends & family", "The AI never DMs these people: no replies, no follow-ups, not even a seen receipt. Automations they trigger still run.", await friendsSection(env))}`;
+${sec("users", "Amigos e família", "A IA nunca manda DM para essas pessoas: nem resposta, nem acompanhamento, nem confirmação de leitura. As automações que elas acionarem continuam rodando.", await friendsSection(env))}`;
 }
 
 // Tagged leads plus @usernames saved before they ever DMed. Add by @username or Instagram link; remove with ×.
@@ -674,16 +677,16 @@ async function friendsSection(env: Env): Promise<string> {
   const known = new Set(results.map((r) => (r.username ?? "").toLowerCase()));
   const waiting = (await db.friendHandles(env.DB)).filter((h) => !known.has(h));
   const drop = (key: string, value: string) =>
-    `<form method="post" action="/admin/settings/friends"><input type="hidden" name="remove_${key}" value="${esc(value)}"><button class="ghost">Remove</button></form>`;
+    `<form method="post" action="/admin/settings/friends"><input type="hidden" name="remove_${key}" value="${esc(value)}"><button class="ghost">Remover</button></form>`;
   const rows = [
     ...results.map(
       (r) =>
         `<div class="opt"><div><div class="t"><a href="/admin/inbox/${r.subscriber_id}">${esc(r.first_name || r.username || r.subscriber_id)}</a></div><div class="d">@${esc(r.username ?? "")}</div></div>${drop("lead", r.subscriber_id)}</div>`,
     ),
-    ...waiting.map((h) => `<div class="opt"><div><div class="t">@${esc(h)}</div><div class="d">Hasn't DMed you yet</div></div>${drop("handle", h)}</div>`),
+    ...waiting.map((h) => `<div class="opt"><div><div class="t">@${esc(h)}</div><div class="d">Ainda não mandou DM</div></div>${drop("handle", h)}</div>`),
   ].join("");
-  return `${rows || '<div class="opt"><div class="d">Nobody yet.</div></div>'}
-<form method="post" action="/admin/settings/friends" class="opt"><input name="add" placeholder="@username" autocomplete="off" style="margin:0" required><button style="margin:0">Add</button></form>`;
+  return `${rows || '<div class="opt"><div class="d">Ninguém ainda.</div></div>'}
+<form method="post" action="/admin/settings/friends" class="opt"><input name="add" placeholder="@usuário" autocomplete="off" style="margin:0" required><button style="margin:0">Adicionar</button></form>`;
 }
 
 // "@x", "x", "instagram.com/x/" -> "x"
@@ -738,7 +741,7 @@ export async function saveSettings(env: Env, form: FormData): Promise<void> {
 export async function consoleRoute(env: Env, req: Request, pathname: string, who: Role, now = Date.now()): Promise<Response | null> {
   const url = new URL(req.url);
   const to = (path: string) => Response.redirect(new URL(path, req.url).toString(), 303);
-  const forbidden = new Response("not allowed for the reviewer login", { status: 403 });
+  const forbidden = new Response("o login de revisor não tem acesso a isto", { status: 403 });
 
   const r = url.searchParams.get("range") ?? "7d";
   const range = (r in RANGES ? r : "7d") as Range;
@@ -782,7 +785,7 @@ export async function consoleRoute(env: Env, req: Request, pathname: string, who
   const m = pathname.match(/^\/admin\/inbox\/((?:g:)?\d+)(?:\/(reply|pause|resume|ai|react|tag|untag))?$/); // g: = a group chat
   if (!m) return null;
   const lead = await db.getLead(env.DB, m[1]);
-  if (!lead) return new Response("not found", { status: 404 });
+  if (!lead) return new Response("não encontrado", { status: 404 });
   if (who === "review" && !lead.test) return forbidden;
   if (!m[2]) return req.method === "GET" ? inboxPage(env, who, url.searchParams, now, lead, req.headers.get("X-Inbox") === "panes") : null;
   if (req.method !== "POST") return null;
@@ -820,16 +823,16 @@ export async function consoleRoute(env: Env, req: Request, pathname: string, who
     // Tapping the reaction that's already ours takes it off, like the app.
     const mid = String(form.get("mid") ?? "");
     const row = await env.DB.prepare(`SELECT reactions FROM messages WHERE subscriber_id = ?1 AND mid = ?2`).bind(lead.subscriber_id, mid).first<{ reactions: string | null }>();
-    if (!row) return back(["msg", "Not sent: that message isn't in this thread."]);
+    if (!row) return back(["msg", "Não enviada: essa mensagem não está nesta conversa."]);
     const rx = JSON.parse(row.reactions ?? "{}") as { lead?: string; you?: string };
     const pick = String(form.get("emoji") ?? "").slice(0, 16);
     const emoji = pick && pick !== rx.you ? pick : null;
     const token = await db.getSetting(env.DB, "ig_token");
     try {
-      if (!token) throw new Error("instagram not connected");
+      if (!token) throw new Error("o Instagram não está conectado");
       await react(token, lead.subscriber_id, mid, emoji);
     } catch (e) {
-      return back(["msg", `Not sent: ${String(e).replace(/^Error: /, "")}`]);
+      return back(["msg", `Não enviada: ${String(e).replace(/^Error: /, "")}`]);
     }
     const next = { ...rx, you: emoji ?? undefined };
     await env.DB.prepare(`UPDATE messages SET reactions = ?3 WHERE subscriber_id = ?1 AND mid = ?2`).bind(lead.subscriber_id, mid, JSON.stringify(next)).run();

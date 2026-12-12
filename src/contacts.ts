@@ -57,25 +57,25 @@ export async function contactsPage(env: Env, who: Role, q: URLSearchParams): Pro
       const chips = (r.tags ?? "").split("\n").filter(Boolean);
       return `<a class="ct-row" href="/admin/inbox/${esc(r.subscriber_id)}"><span class="nm">${avatar(r)}<div><b>${esc(name)}</b>${r.first_name && r.username ? `<small>@${esc(r.username)}</small>` : ""}</div></span>
 <span class="chips">${chips.slice(0, 3).map((t) => `<span class="chip">${esc(t)}</span>`).join("")}${chips.length > 3 ? `<span class="chip">+${chips.length - 3}</span>` : ""}</span>
-<span class="when">${r.last_at ? `<time data-t="${r.last_at}" data-day></time>` : "–"}</span><span class="when first"><time data-t="${r.created_at}" data-day></time></span></a>`;
+<span class="when">${r.last_at ? `<time data-t="${r.last_at}" data-day></time>` : "-"}</span><span class="when first"><time data-t="${r.created_at}" data-day></time></span></a>`;
     })
     .join("");
-  const empty = search || tag ? `Nobody matches${search ? ` "${esc(search)}"` : ""}${tag ? ` with the tag ${esc(tag)}` : ""}. <a href="/admin/contacts">Show everyone</a>` : "No contacts yet. Anyone who DMs you or comments a keyword shows up here.";
-  const side = `<aside class="ct-side"><h3>Tags</h3><a href="${link({ tag: null, page: null })}"${tag ? "" : ' class="on"'}><span>Everyone</span><span></span></a>${
-    tags.map((t) => `<a href="${link({ tag: t.tag, page: null })}"${t.tag === tag ? ' class="on"' : ""}><span>${esc(t.tag)}</span><span>${t.n.toLocaleString("en-US")}</span></a>`).join("") ||
-    `<p class="none">No tags yet. Automations and the Inbox can tag people.</p>`
+  const empty = search || tag ? `Ninguém encontrado${search ? ` para "${esc(search)}"` : ""}${tag ? ` com a etiqueta ${esc(tag)}` : ""}. <a href="/admin/contacts">Mostrar todos</a>` : "Nenhum contato ainda. Quem mandar DM ou comentar uma palavra-chave aparece aqui.";
+  const side = `<aside class="ct-side"><h3>Etiquetas</h3><a href="${link({ tag: null, page: null })}"${tag ? "" : ' class="on"'}><span>Todos</span><span></span></a>${
+    tags.map((t) => `<a href="${link({ tag: t.tag, page: null })}"${t.tag === tag ? ' class="on"' : ""}><span>${esc(t.tag)}</span><span>${t.n.toLocaleString("pt-BR")}</span></a>`).join("") ||
+    `<p class="none">Nenhuma etiqueta ainda. As automações e a Caixa de entrada podem etiquetar pessoas.</p>`
   }</aside>`;
   const pager =
     pageNo > 1 || more
-      ? `<div class="pager">${pageNo > 1 ? `<a href="${link({ page: pageNo > 2 ? String(pageNo - 1) : null })}">Newer</a>` : "<span></span>"}${more ? `<a href="${link({ page: String(pageNo + 1) })}">Older</a>` : ""}</div>`
+      ? `<div class="pager">${pageNo > 1 ? `<a href="${link({ page: pageNo > 2 ? String(pageNo - 1) : null })}">Mais recentes</a>` : "<span></span>"}${more ? `<a href="${link({ page: String(pageNo + 1) })}">Mais antigos</a>` : ""}</div>`
       : "";
 
   return page(
     "Contacts",
     `<div class="ct">${side}<div><div class="ct-bar"><form method="get" action="/admin/contacts" role="search">${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ""}
-<div class="srch">${icon("search", 16)}<input type="search" name="q" value="${esc(search)}" placeholder="Search by name or @username" aria-label="Search contacts"></div></form>
-<span>${total.toLocaleString("en-US")} ${total === 1 ? "contact" : "contacts"}${tag ? ` tagged ${esc(tag)}` : ""}</span></div>
-<div class="ct-tbl"><div class="ct-h"><span>Name</span><span>Tags</span><span>Last message</span><span>First seen</span></div>${list || `<p class="none">${empty}</p>`}</div>${pager}</div></div>`,
+<div class="srch">${icon("search", 16)}<input type="search" name="q" value="${esc(search)}" placeholder="Buscar por nome ou @usuário" aria-label="Buscar contatos"></div></form>
+<span>${total.toLocaleString("pt-BR")} ${total === 1 ? "contato" : "contatos"}${tag ? ` com a etiqueta ${esc(tag)}` : ""}</span></div>
+<div class="ct-tbl"><div class="ct-h"><span>Nome</span><span>Etiquetas</span><span>Última mensagem</span><span>Primeiro contato</span></div>${list || `<p class="none">${empty}</p>`}</div>${pager}</div></div>`,
     who,
     env,
   );

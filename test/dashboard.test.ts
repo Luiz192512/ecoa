@@ -78,7 +78,7 @@ describe("settings", () => {
     await worker.fetch(post("pw", "/admin/settings/friends", { add: "https://www.instagram.com/theo.pal/" }), env, ctx);
     const html = await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text();
     expect(html).toContain("@remy_vale");
-    expect(html).toContain("@theo.pal</div><div class=\"d\">Hasn't DMed you yet");
+    expect(html).toContain("@theo.pal</div><div class=\"d\">Ainda não mandou DM");
     await tick(env, t);
     expect(decide).not.toHaveBeenCalled();
     await db.recordInbound(env.DB, lead("F2", "theo.pal", "yo"), t - 2 * MIN); // Theo's first DM: still a friend
@@ -120,7 +120,7 @@ describe("settings", () => {
     expect(html).toContain('value="https://www.skool.com/your-community"');
     // The AI's own settings (and its switch) are on the AI page.
     const ai = await (await worker.fetch(as("pw", "/admin/ai"), await withSettings(env), ctx)).text();
-    expect(ai).toContain("AI replies on");
+    expect(ai).toContain("Respostas da IA ligadas");
     expect(ai).toContain('name="pause_on_manual_reply" value="true">');
     expect(html).not.toContain("pause_on_manual_reply");
 
@@ -200,9 +200,9 @@ describe("link tracking", () => {
     expect(unknown.headers.get("Location")).toBe(LINK);
 
     const dash = await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text();
-    expect(stat(dash, "Link clicks")).toBe(1);
-    expect(dash).toContain("1 person · Last 7 days");
-    expect(stat(dash, "Skool links sent")).toBe(2);
+    expect(stat(dash, "Cliques no link")).toBe(1);
+    expect(dash).toContain("1 pessoa · Últimos 7 dias");
+    expect(stat(dash, "Links do Skool enviados")).toBe(2);
     expect(dash).toContain("@realguy");
   });
 });
@@ -245,18 +245,18 @@ describe("inbox", () => {
 
     const html = await (await worker.fetch(as("pw", `/admin/inbox/${g}`), env, ctx)).text();
     expect(html.match(/<div class="gs">[^<]*<\/div>/g)).toEqual(['<div class="gs">marlon</div>', '<div class="gs">ellis</div>', '<div class="gs">marlon</div>']);
-    expect(html).toContain("Group · 3 people");
+    expect(html).toContain("Grupo · 3 pessoas");
     expect(html).toContain(`href="/admin/inbox/22"`); // a member with their own thread links to it
     expect(html).toContain(`href="https://instagram.com/ellis"`);
-    expect(html).toContain("Instagram's API can't send to groups");
+    expect(html).toContain("a API do Instagram não envia para grupos");
     expect(html).not.toContain(`/admin/inbox/${g}/reply`);
     expect(html).not.toContain('class="aitog"');
     expect(html).toContain("<b>ellis, marlon</b>"); // the list row
     expect(html).toContain("marlon: see yall there");
 
     const dash = await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text();
-    expect(stat(dash, "Conversations")).toBe(1); // the group isn't a lead
-    expect(stat(await (await worker.fetch(as("pw", "/admin/dashboard"), env, ctx)).text(), "People who messaged")).toBe(1); // nor a contact on Home
+    expect(stat(dash, "Conversas")).toBe(1); // the group isn't a lead
+    expect(stat(await (await worker.fetch(as("pw", "/admin/dashboard"), env, ctx)).text(), "Quem mandou mensagem")).toBe(1); // nor a contact on Home
   });
 
   it("reviewer sees and touches only test threads", async () => {
@@ -288,8 +288,8 @@ describe("inbox", () => {
     await db.recordInbound(env.DB, lead("1", "realguy", "hey"), now - 2 * MIN);
     await tick(env, now); // AI draft waiting out its few-second send delay
     const thread = await (await worker.fetch(as("pw", "/admin/inbox/1"), env, ctx)).text();
-    expect(thread).toMatch(/23h 5\dm left in the reply window/);
-    expect(thread).toContain("AI note");
+    expect(thread).toMatch(/Restam 23h 5\dmin na janela de resposta/);
+    expect(thread).toContain("Nota da IA");
 
     const res = await worker.fetch(post("pw", "/admin/inbox/1/reply", { bubbles: "yo whats good\ncheck this {{SKOOL_LINK}}" }), env, ctx);
     expect(res.headers.get("Location")).toBe("https://x/admin/inbox/1");
@@ -300,8 +300,8 @@ describe("inbox", () => {
     expect(decide).toHaveBeenCalledTimes(1); // last message is ours: nothing to draft
 
     const dash = await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text();
-    expect(stat(dash, "AI messages sent")).toBe(0);
-    expect(stat(dash, "Skool links sent")).toBe(1);
+    expect(stat(dash, "Mensagens enviadas pela IA")).toBe(0);
+    expect(stat(dash, "Links do Skool enviados")).toBe(1);
   });
 
   it("refuses manual replies outside the 24h window", async () => {
@@ -309,10 +309,10 @@ describe("inbox", () => {
     const now = Date.now();
     await db.recordInbound(env.DB, lead("1", "realguy", "hey"), now - 25 * HOUR);
     const thread = await (await worker.fetch(as("pw", "/admin/inbox/1"), env, ctx)).text();
-    expect(thread).toContain("Reply window closed");
+    expect(thread).toContain("Janela de resposta fechada");
     expect(thread).toContain("disabled");
     const res = await worker.fetch(post("pw", "/admin/inbox/1/reply", { bubbles: "yo" }), env, ctx);
-    expect(res.headers.get("Location")).toContain("msg=Not+sent");
+    expect(res.headers.get("Location")).toContain("msg=N%C3%A3o+enviada");
     expect(sent).toHaveLength(0);
     expect((await db.history(env.DB, "1")).map((m) => m.role)).toEqual(["lead"]);
   });
@@ -345,11 +345,11 @@ describe("inbox", () => {
     expect(await list("stage=opener")).toEqual(["@reviewer", "@realguy"]);
 
     const dash = await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text();
-    expect(stat(dash, "Handoffs waiting")).toBe(1);
+    expect(stat(dash, "Passagens aguardando")).toBe(1);
     expect(dash).toContain("hey how do i start");
     // A friend is the owner's by hand, never a handoff, even while paused.
     await worker.fetch(post("pw", "/admin/inbox/1/tag", { tag: "friend" }), env, ctx);
-    expect(stat(await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text(), "Handoffs waiting")).toBe(0);
+    expect(stat(await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text(), "Passagens aguardando")).toBe(0);
     await worker.fetch(post("pw", "/admin/inbox/1/untag", { tag: "friend" }), env, ctx);
 
     await worker.fetch(post("pw", "/admin/inbox/1/untag", { tag: "hot" }), env, ctx);
@@ -386,8 +386,8 @@ describe("dashboard", () => {
     const tiles = async (pw: string, range: string) => {
       const html = await (await worker.fetch(as(pw, `/admin/ai?range=${range}`), env, ctx)).text();
       const home = await (await worker.fetch(as(pw, `/admin/dashboard?range=${range}`), env, ctx)).text();
-      expect(stat(home, "People who messaged")).toBe(stat(html, "Conversations")); // Home scopes the same way
-      return stat(html, "Conversations");
+      expect(stat(home, "Quem mandou mensagem")).toBe(stat(html, "Conversas")); // Home scopes the same way
+      return stat(html, "Conversas");
     };
     expect(await tiles("pw", "7d")).toBe(2);
     expect(await tiles("pw", "30d")).toBe(3);
@@ -411,8 +411,8 @@ describe("dashboard", () => {
       const html = await (await worker.fetch(as("pw", `/admin/ai?range=${range}`), env, ctx)).text();
       return html.match(/Funnel: ([^"]*)/)?.[1];
     };
-    expect(await moves("7d")).toMatch(/Link sent 2, Joined 1$/);
-    expect(await moves("30d")).toMatch(/Link sent 2, Joined 2$/);
+    expect(await moves("7d")).toMatch(/Link enviado 2, Entrou 1$/);
+    expect(await moves("30d")).toMatch(/Link enviado 2, Entrou 2$/);
   });
 
   it("logs each Claude call's tokens and cost, and the AI tile shows the range's spend (admin only)", async () => {
@@ -441,10 +441,10 @@ describe("dashboard", () => {
     await env.DB.prepare(`INSERT INTO ai_usage (created_at, kind, model, cost_micros) VALUES (?1, 'console', 'claude-opus-5-5', 13720000)`).bind(now - 2 * 24 * HOUR).run();
     await env.DB.prepare(`INSERT INTO ai_usage (created_at, kind, model, cost_micros) VALUES (?1, 'console', 'claude-opus-5-5', 5000000)`).bind(now - 20 * 24 * HOUR).run();
     const sub = async (pw: string, range: string) =>
-      (await (await worker.fetch(as(pw, `/admin/ai?range=${range}`), env, ctx)).text()).match(/AI messages sent<\/div><b>\d+<\/b><small>([^<]*)/)?.[1];
-    expect(await sub("pw", "7d")).toBe("$13.80 in AI · Last 7 days");
-    expect(await sub("pw", "30d")).toBe("$18.80 in AI · Last 30 days");
-    expect(await sub("rv", "7d")).toBe("Last 7 days");
+      (await (await worker.fetch(as(pw, `/admin/ai?range=${range}`), env, ctx)).text()).match(/Mensagens enviadas pela IA<\/div><b>\d+<\/b><small>([^<]*)/)?.[1];
+    expect(await sub("pw", "7d")).toBe("US$ 13,80 em IA · Últimos 7 dias");
+    expect(await sub("pw", "30d")).toBe("US$ 18,80 em IA · Últimos 30 dias");
+    expect(await sub("rv", "7d")).toBe("Últimos 7 dias");
   });
 
   it("windowLeft counts down from the last inbound message", () => {
@@ -459,14 +459,14 @@ describe("inbox at scale + master switch", () => {
     const env = { ...makeEnv(), AUTOPILOT: "false" };
     await db.recordInbound(env.DB, lead("1", "realguy", "hey"), Date.now());
     const off = await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text();
-    expect(await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text()).toContain("AI replies off");
-    expect(off).toContain(">AI off<");
+    expect(await (await worker.fetch(as("pw", "/admin/ai"), env, ctx)).text()).toContain("Respostas da IA desligadas");
+    expect(off).toContain(">IA desligada<");
     expect((await worker.fetch(post("rv", "/admin/ai", {}), env, ctx)).status).toBe(403);
     expect((await worker.fetch(post("pw", "/admin/ai", {}), env, ctx)).status).toBe(303);
     expect((await getConfig(env)).autopilot).toBe(true);
     const on = await (await worker.fetch(as("pw", "/admin/inbox"), await withSettings(env), ctx)).text();
-    expect(await (await worker.fetch(as("pw", "/admin/ai"), await withSettings(env), ctx)).text()).toContain("AI replies on");
-    expect(on).toContain(">AI on<");
+    expect(await (await worker.fetch(as("pw", "/admin/ai"), await withSettings(env), ctx)).text()).toContain("Respostas da IA ligadas");
+    expect(on).toContain(">IA ligada<");
   });
 
   it("keeps each thread's latest message on the lead and pages 50 at a time, newest first", async () => {
@@ -475,7 +475,7 @@ describe("inbox at scale + master switch", () => {
     for (let i = 1; i <= 60; i++) await db.recordInbound(env.DB, lead(String(i), `u${i}`, `msg ${i}`), t0 + i * MIN);
     expect((await db.getLead(env.DB, "60"))?.last_at).toBe(t0 + 60 * MIN);
     const first = await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text();
-    expect(first).toContain("60 conversations");
+    expect(first).toContain("60 conversas");
     expect(first).toContain("/admin/inbox/60");
     expect(first).not.toContain('href="/admin/inbox/1"');
     expect(first).toContain('href="/admin/inbox?p=1"');
@@ -496,7 +496,7 @@ describe("inbox at scale + master switch", () => {
     for (let i = 1; i <= 3; i++) await db.recordInbound(env.DB, lead(String(i), `u${i}`, `msg ${i}`), Date.now() - i * MIN);
 
     const full = await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text();
-    expect(full).toContain("3 conversations");
+    expect(full).toContain("3 conversas");
     expect(full.match(/"X-Inbox":"panes"/g)?.length).toBe(3); // live refresh, prefetch / click, hand reply
     expect(counted()).toBe(0);
     expect(tagged()).toBe(1);
@@ -507,13 +507,13 @@ describe("inbox at scale + master switch", () => {
       expect(res.headers.get("Vary")).toBe("X-Inbox");
       const html = await res.text();
       expect(html).toContain("/admin/inbox/3"); // the list pane is still there to swap in
-      expect(html).not.toContain("conversations</span>");
+      expect(html).not.toContain("conversas</span>");
       expect(counted() + tagged()).toBe(0);
     }
 
     for (let i = 4; i <= 55; i++) await db.recordInbound(env.DB, lead(String(i), `u${i}`, `msg ${i}`), Date.now() - i * MIN);
     sql.length = 0;
-    expect(await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text()).toContain("55 conversations");
+    expect(await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text()).toContain("55 conversas");
     expect(counted()).toBe(1);
   });
 });

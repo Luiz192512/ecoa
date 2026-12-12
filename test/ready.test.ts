@@ -41,8 +41,8 @@ describe("the AI needs a script and a key before it can run", () => {
     await db.recordInbound(env.DB, { subscriber_id: "1", username: "realguy", first_name: "Real", text: "hey", mid: "m1" }, Date.now());
 
     const page = await (await worker.fetch(new Request("https://x/admin/ai", { headers: auth }), env, ctx)).text();
-    expect(page).toContain("AI replies off");
-    expect(page).toContain("Not set up yet");
+    expect(page).toContain("Respostas da IA desligadas");
+    expect(page).toContain("Ainda não configurada");
     expect(page).toContain("Anthropic API key");
 
     const flip = await worker.fetch(new Request("https://x/admin/ai", { method: "POST", headers: auth }), env, ctx);
@@ -60,7 +60,7 @@ describe("the AI needs a script and a key before it can run", () => {
   it("an AI that's already on can always be switched off", async () => {
     const env = makeEnv({ ANTHROPIC_API_KEY: "", AUTOPILOT: "true" });
     const page = await (await worker.fetch(new Request("https://x/admin/ai", { headers: auth }), env, ctx)).text();
-    expect(page).toContain("Turn off");
+    expect(page).toContain("Desligar");
     await worker.fetch(new Request("https://x/admin/ai", { method: "POST", headers: auth }), env, ctx);
     expect((await getConfig(env)).autopilot).toBe(false);
   });
