@@ -176,7 +176,7 @@ describe("updates on stored rows", () => {
     row = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?1`).bind(img.id).first<MediaRow>();
     expect(row).toMatchObject({ text: "[unsent a message]", attachments: null, unsent_at: T0 + 2 });
     expect(await env.DB.prepare(`SELECT 1 FROM media_cache WHERE mid = 'mB'`).first()).toBeNull();
-    expect(messageHtml(row!, undefined)).toContain("Unsent a message");
+    expect(messageHtml(row!, undefined)).toContain("Apagou uma mensagem");
   });
 
   it("the webhook stores structure and applies reactions", async () => {
@@ -380,24 +380,24 @@ describe("renderer, per kind", () => {
     expect(own).toContain("@yourhandle");
     expect(own).toContain('<div class="mx-cap">how i &#60;edit&#62;</div>');
     const other = html("[shared a post]", { attachments: JSON.stringify([{ type: "post", url: CDN, title: "cap" }]) });
-    expect(other).toContain("<b>Post</b>");
+    expect(other).toContain("<b>Publicação</b>");
     expect(other).toContain('src="/admin/media/7/0/thumb"');
     // Someone else's post has no link: tapping it opens the chat on Instagram, never the raw image (a HEIC download).
     const inChat = html("[shared a post]", { mid: THREAD_MID, attachments: JSON.stringify([{ type: "post", url: CDN, title: "cap" }]) });
     expect(inChat).toContain(`<a class="mx-card" href="https://www.instagram.com/direct/t/${THREAD}/"`);
     expect(inChat).not.toContain('href="/admin/media/');
-    expect(html("[shared a post]", { mid: THREAD_MID }, { parts: [], reactions: [] })).toContain("Open chat on Instagram ↗");
+    expect(html("[shared a post]", { mid: THREAD_MID }, { parts: [], reactions: [] })).toContain("Abrir conversa no Instagram ↗");
     // A webhook reel keeps its instagram.com link in `url`: still a link, even after Instagram stops detailing it.
     const reel = html("[shared a reel]", { attachments: JSON.stringify([{ type: "reel", url: "https://www.instagram.com/reel/abc/", id: "9" }]) }, { parts: [], reactions: [] });
     expect(reel).toContain('<a class="mx-card" href="https://www.instagram.com/reel/abc/"');
-    expect(reel).toContain("View on Instagram ↗");
-    expect(reel).not.toContain("Reel unavailable");
+    expect(reel).toContain("Ver no Instagram ↗");
+    expect(reel).not.toContain("Reel indisponível");
     const story = html("[replying to your story] fire", { attachments: JSON.stringify([{ type: "story_reply", url: CDN, id: "s" }]) });
-    expect(story).toContain("Replied to your story");
-    expect(story).toContain("Story unavailable"); // the fallback, shown if the thumbnail 404s
+    expect(story).toContain("Respondeu ao seu story");
+    expect(story).toContain("Story indisponível"); // the fallback, shown if the thumbnail 404s
     expect(story.indexOf("mx-story")).toBeLessThan(story.indexOf('<div class="bb">fire</div>'));
     const mention = html("[mentioned you in their story]", { attachments: JSON.stringify([{ type: "story_mention", url: CDN }]) });
-    expect(mention).toContain("Mentioned you in their story");
+    expect(mention).toContain("Mencionou você no story");
   });
 
   it("dead media shows labels without requests; reactions, edits, hearts, buttons, unsupported", () => {
@@ -405,29 +405,29 @@ describe("renderer, per kind", () => {
     expect(dead).toContain('class="mx gone"');
     expect(dead).not.toContain("/admin/media/");
     const noMid = html("[audio]", { mid: null });
-    expect(noMid).toContain("Voice message unavailable");
+    expect(noMid).toContain("Mensagem de voz indisponível");
     expect(noMid).not.toContain("<audio");
     const rx = html("lol", { reactions: JSON.stringify({ lead: "\u{1F602}", you: "<x>" }), edited_at: T0 });
     expect(rx).toContain('<span class="rx">\u{1F602}&#60;x&#62;</span>');
-    expect(rx).toContain("Edited");
+    expect(rx).toContain("Editada");
     expect(html("[sent a heart]", { attachments: JSON.stringify([{ type: "like" }]) })).toContain("mx-like");
     const btn = html("grab it\n[buttons: Guide (https://x.co/g) | Not now]", { role: "bot", mid: "out-1" });
     expect(btn).toContain('<a class="mx-btn" href="https://x.co/g"');
     expect(btn).toContain('<span class="mx-btn">Not now</span>');
     expect(btn).toContain('<div class="t">grab it</div>');
-    expect(html("[attachment]")).toContain("Sent an attachment");
-    expect(html("[attachment]", {}, { parts: [{ type: "unsupported" }], reactions: [] })).toContain("be shown here");
+    expect(html("[attachment]")).toContain("Enviou um anexo");
+    expect(html("[attachment]", {}, { parts: [{ type: "unsupported" }], reactions: [] })).toContain("ser exibida aqui");
   });
 
   it("conversation list previews stay short", () => {
-    expect(previewText('[voice note] "long transcript"')).toBe("Sent a voice message");
-    expect(previewText("[audio]")).toBe("Sent a voice message");
-    expect(previewText("[image]")).toBe("Sent a photo");
-    expect(previewText("[shared a reel]")).toBe("Shared a reel");
-    expect(previewText("[shared a post]")).toBe("Shared a post");
-    expect(previewText("[replying to your story] fire")).toBe("Replied to your story");
-    expect(previewText("[mentioned you in their story]")).toBe("Mentioned you in their story");
-    expect(previewText("[unsent a message]")).toBe("Unsent a message");
+    expect(previewText('[voice note] "long transcript"')).toBe("Enviou uma mensagem de voz");
+    expect(previewText("[audio]")).toBe("Enviou uma mensagem de voz");
+    expect(previewText("[image]")).toBe("Enviou uma foto");
+    expect(previewText("[shared a reel]")).toBe("Compartilhou um reel");
+    expect(previewText("[shared a post]")).toBe("Compartilhou uma publicação");
+    expect(previewText("[replying to your story] fire")).toBe("Respondeu ao seu story");
+    expect(previewText("[mentioned you in their story]")).toBe("Mencionou você no story");
+    expect(previewText("[unsent a message]")).toBe("Apagou uma mensagem");
     expect(previewText("[tapped] Send it")).toBe("Send it");
     expect(previewText("hey [image] in the middle")).toBe("hey [image] in the middle");
     expect(previewText("grab it\n[buttons: A | B]")).toBe("grab it");
@@ -482,7 +482,7 @@ describe("swipe-to-reply", () => {
     const page = await (await worker.fetch(asAdmin(`/admin/inbox/${LEAD}`), env, ctx)).text();
     const q = page.indexOf('class="rq bot"');
     expect(q).toBeGreaterThan(-1);
-    expect(page.slice(q, q + 400)).toContain("You replied");
+    expect(page.slice(q, q + 400)).toContain("Você respondeu");
     expect(page.slice(q, q + 400)).toContain('data-to="mid.q"');
     expect(page.slice(q, q + 400)).toContain("Can I not use sounds that are on youtube?");
     expect(page.lastIndexOf("probably copyrighted")).toBeGreaterThan(q); // the reply itself comes after its quote (the first hit is the list preview)
@@ -495,20 +495,20 @@ describe("swipe-to-reply", () => {
     expect(await env.DB.prepare(`SELECT reply_to FROM messages WHERE mid = 'mid.theirs'`).first()).toEqual({ reply_to: "mid.ours" });
     const page = await (await worker.fetch(asAdmin(`/admin/inbox/${LEAD}`), env, ctx)).text();
     expect(page).toContain('class="rq lead"');
-    expect(page).toMatch(/lead\.handle replied to you/);
+    expect(page).toMatch(/lead\.handle respondeu a você/);
   });
 
   it("labels: names, themselves, unsent, media and missing originals", () => {
     const lead = { role: "lead" as const, reply_to: "x" };
     const bot = { role: "bot" as const, reply_to: "x" };
-    expect(quoteHtml(lead, { role: "bot", text: "hey", unsent_at: null }, "Sam")).toContain("Sam replied to you");
-    expect(quoteHtml(lead, { role: "lead", text: "hey", unsent_at: null }, "Sam")).toContain("Sam replied to themself");
-    expect(quoteHtml(bot, { role: "bot", text: "hey", unsent_at: null }, "Sam")).toContain("You replied to yourself");
+    expect(quoteHtml(lead, { role: "bot", text: "hey", unsent_at: null }, "Sam")).toContain("Sam respondeu a você");
+    expect(quoteHtml(lead, { role: "lead", text: "hey", unsent_at: null }, "Sam")).toContain("Sam respondeu à própria mensagem");
+    expect(quoteHtml(bot, { role: "bot", text: "hey", unsent_at: null }, "Sam")).toContain("Você respondeu a si mesmo");
     expect(quoteHtml(bot, { role: "lead", text: "<b>hi</b>", unsent_at: null }, "Sam")).not.toContain("<b>hi");
-    expect(quoteHtml(bot, { role: "lead", text: '[image] "a dog"', unsent_at: null }, "Sam")).toContain(">Photo<");
-    expect(quoteHtml(bot, { role: "lead", text: "[voice note]", unsent_at: null }, "Sam")).toContain(">Voice message<");
-    expect(quoteHtml(bot, { role: "lead", text: "[unsent a message]", unsent_at: T0 }, "Sam")).toMatch(/class="rq bot gone".*Unsent message/);
-    expect(quoteHtml(bot, null, "Sam")).toMatch(/class="rq bot gone".*You replied.*Message unavailable/);
+    expect(quoteHtml(bot, { role: "lead", text: '[image] "a dog"', unsent_at: null }, "Sam")).toContain(">Foto<");
+    expect(quoteHtml(bot, { role: "lead", text: "[voice note]", unsent_at: null }, "Sam")).toContain(">Mensagem de voz<");
+    expect(quoteHtml(bot, { role: "lead", text: "[unsent a message]", unsent_at: T0 }, "Sam")).toMatch(/class="rq bot gone".*Mensagem apagada/);
+    expect(quoteHtml(bot, null, "Sam")).toMatch(/class="rq bot gone".*Você respondeu.*Mensagem indisponível/);
     expect(quoteHtml({ role: "bot", reply_to: null }, null, "Sam")).toBe("");
   });
 });

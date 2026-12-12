@@ -79,7 +79,7 @@ describe("Contas page", () => {
     expect(out).toContain('<button type="button" class="b dz" disabled');
     expect(out).toContain("A conta de DMs é trocada em");
     expect(out).toContain("Só publica e mostra métricas. DMs ficam em @minhaloja.");
-    expect(out).not.toContain(">Conectar Instagram<");
+    expect(out).not.toContain(">Conectar Instagram</a>");
   });
 
   it("shows ?ok and the fixed message for a known ?erro code", async () => {

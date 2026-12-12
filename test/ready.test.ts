@@ -30,9 +30,9 @@ const makeEnv = (over: Partial<Env> = {}): Env =>
 
 describe("the AI needs a script and a key before it can run", () => {
   it("a script with blanks left, or no API key, blocks it; both in place don't", () => {
-    expect(aiBlocker({ ANTHROPIC_API_KEY: "k" }, "You are <<FILL: your full name>>")).toContain("script");
-    expect(aiBlocker({}, "You are Sam")).toContain("API key");
-    expect(aiBlocker({ ANTHROPIC_API_KEY: "" }, "You are Sam")).toContain("API key");
+    expect(aiBlocker({ ANTHROPIC_API_KEY: "k" }, "You are <<FILL: your full name>>")).toContain("roteiro");
+    expect(aiBlocker({}, "You are Sam")).toContain("chave de API");
+    expect(aiBlocker({ ANTHROPIC_API_KEY: "" }, "You are Sam")).toContain("chave de API");
     expect(aiBlocker({ ANTHROPIC_API_KEY: "k" }, "You are Sam")).toBeNull();
   });
 
@@ -43,7 +43,7 @@ describe("the AI needs a script and a key before it can run", () => {
     const page = await (await worker.fetch(new Request("https://x/admin/ai", { headers: auth }), env, ctx)).text();
     expect(page).toContain("Respostas da IA desligadas");
     expect(page).toContain("Ainda não configurada");
-    expect(page).toContain("Anthropic API key");
+    expect(page).toContain("chave de API da Anthropic");
 
     const flip = await worker.fetch(new Request("https://x/admin/ai", { method: "POST", headers: auth }), env, ctx);
     expect(flip.status).toBe(303);
