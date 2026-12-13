@@ -269,11 +269,11 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
         "comment",
         "LINK",
         [
-          msg("m1", 380, 0, [{ text: "yoooo! tap below and I'll send it over 👇", buttons: [{ id: "send", title: "Send it" }] }]),
-          msg("m2", 760, 0, [{ text: "here you go 🎁", buttons: [{ id: "open", title: "Open", url: "{{SKOOL_LINK}}" }] }]),
+          msg("m1", 380, 0, [{ text: "opa! toca no botão que eu te envio 👇", buttons: [{ id: "send", title: "Quero receber" }] }]),
+          msg("m2", 760, 0, [{ text: "aqui está 🎁", buttons: [{ id: "open", title: "Abrir", url: "{{SKOOL_LINK}}" }] }]),
         ],
         [["trigger", "next", "m1"], ["m1", "send", "m2"]],
-        "sent 📩\ncheck your DMs 👀",
+        "enviei 📩\nolha sua DM 👀",
       ),
   },
   followers: {
@@ -283,12 +283,12 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
     graph: () =>
       tg(
         "comment",
-        "GUIDE",
+        "GUIA",
         [
-          msg("m1", 380, 0, [{ text: "hey! tap below for the guide 👇", buttons: [{ id: "send", title: "Send it" }] }]),
+          msg("m1", 380, 0, [{ text: "oi! toca no botão pra receber o guia 👇", buttons: [{ id: "send", title: "Quero receber" }] }]),
           { id: "c1", kind: "condition", x: 760, y: 0, data: { match: "all", rules: [{ field: "follows", op: "is", value: "" }] } },
-          msg("m2", 1140, -120, [{ text: "here it is 🎁", buttons: [{ id: "open", title: "Open the guide", url: "{{SKOOL_LINK}}" }] }]),
-          msg("m3", 1140, 200, [{ text: "follow me first so you don't miss the next one, then tap below 👇", buttons: [{ id: "done", title: "I followed" }] }]),
+          msg("m2", 1140, -120, [{ text: "aqui está 🎁", buttons: [{ id: "open", title: "Abrir o guia", url: "{{SKOOL_LINK}}" }] }]),
+          msg("m3", 1140, 200, [{ text: "me segue antes pra não perder o próximo, depois toca no botão 👇", buttons: [{ id: "done", title: "Já segui" }] }]),
         ],
         [["trigger", "next", "m1"], ["m1", "send", "c1"], ["c1", "yes", "m2"], ["c1", "no", "m3"], ["m3", "done", "c1"]],
       ),
@@ -300,11 +300,11 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
     graph: () =>
       tg(
         "dm",
-        "GUIDE",
+        "GUIA",
         [
-          msg("m1", 380, 0, [{ text: "here's the free guide 👇", buttons: [{ id: "open", title: "Get the guide", url: "{{SKOOL_LINK}}" }] }]),
+          msg("m1", 380, 0, [{ text: "aqui está o guia grátis 👇", buttons: [{ id: "open", title: "Pegar o guia", url: "{{SKOOL_LINK}}" }] }]),
           { id: "d1", kind: "delay", x: 760, y: 0, data: { seconds: 3600 } },
-          msg("m2", 1140, 0, [{ text: "did you get a chance to check it out? curious what you think" }]),
+          msg("m2", 1140, 0, [{ text: "conseguiu dar uma olhada? quero saber o que achou" }]),
         ],
         [["trigger", "next", "m1"], ["m1", "next", "d1"], ["d1", "next", "m2"]],
       ),
@@ -318,7 +318,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
         "story",
         "*",
         [
-          msg("m1", 380, 0, [{ text: "appreciate you 🙏 what are you working on right now?" }], ["Growing on YouTube", "AI in my business"]),
+          msg("m1", 380, 0, [{ text: "valeu por responder 🙏 no que você está trabalhando agora?" }], ["Crescer no YouTube", "IA no meu negócio"]),
           act("a1", 760, -60, [{ type: "add_tag", value: "youtube" }, { type: "handoff", value: "" }]),
           act("a2", 760, 200, [{ type: "add_tag", value: "ai-business" }, { type: "handoff", value: "" }]),
         ],
@@ -334,7 +334,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
         "welcome",
         "*",
         [
-          msg("m1", 380, 0, [{ text: "hey! welcome in 👋 what are you building right now?" }], ["A YouTube channel", "An AI business", "Just looking"]),
+          msg("m1", 380, 0, [{ text: "oi! que bom te ver por aqui 👋 o que você está construindo agora?" }], ["Um canal no YouTube", "Um negócio com IA", "Só olhando"]),
           act("a1", 760, -120, [{ type: "add_tag", value: "youtube" }, { type: "handoff", value: "" }]),
           act("a2", 760, 120, [{ type: "add_tag", value: "ai-business" }, { type: "handoff", value: "" }]),
           act("a3", 760, 360, [{ type: "handoff", value: "" }]),
@@ -346,7 +346,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
     name: "Resposta a menção em story",
     emoji: "🙌",
     desc: "Agradeça quem menciona você no story.",
-    graph: () => tg("mention", "*", [msg("m1", 380, 0, [{ text: "thanks for the shoutout 🙏 means a lot" }])], [["trigger", "next", "m1"]]),
+    graph: () => tg("mention", "*", [msg("m1", 380, 0, [{ text: "valeu pela menção 🙏 significa muito" }])], [["trigger", "next", "m1"]]),
   },
   blank: {
     name: "Automação sem título",

@@ -349,12 +349,12 @@ describe("the canvas: draft, publish, branching runs", () => {
     await post(env, comment("send the LINK"));
     expect(sends()).toHaveLength(1);
     expect(sends()[0].body.recipient).toEqual({ comment_id: "c1" });
-    expect(textOf(sent()[0])).toBe("yoooo! tap below and I'll send it over 👇");
+    expect(textOf(sent()[0])).toBe("opa! toca no botão que eu te envio 👇");
     expect((await env.DB.prepare(`SELECT tag FROM lead_tags`).first<{ tag: string }>())?.tag).toBe("commenter");
     const reply = calls.find((c) => c.url.includes("/c1/replies"));
     expect(reply).toBeTruthy();
-    await post(env, tap("Send it", "b:1:send"));
-    expect(sent()[1].attachment.payload).toMatchObject({ text: "here you go 🎁", buttons: [{ type: "web_url", url: `${ORIGIN}/f/2/open`, title: "Open" }] });
+    await post(env, tap("Quero receber", "b:1:send"));
+    expect(sent()[1].attachment.payload).toMatchObject({ text: "aqui está 🎁", buttons: [{ type: "web_url", url: `${ORIGIN}/f/2/open`, title: "Abrir" }] });
     // Comment again: one DM per person per automation.
     await post(env, comment("LINK again", "c2"));
     expect(sends()).toHaveLength(2);
@@ -374,7 +374,7 @@ describe("the Automations page", () => {
     expect(html.indexOf("Alpha story")).toBeLessThan(html.indexOf("Zeta guide"));
     expect(html).toMatch(/st-b live">NO AR<\/span><span>Zeta guide/);
     expect(html).toMatch(/st-b draft">RASCUNHO<\/span><span>Alpha story/);
-    expect(html).toContain('<span class="chip">GUIDE</span>');
+    expect(html).toContain('<span class="chip">GUIA</span>');
 
     await worker.fetch(form("/admin/automations/folders", { act: "create", name: "Stories" }), env, ctx);
     await worker.fetch(form(`/admin/automations/${b}/move`, { folder: "Stories" }), env, ctx);
@@ -428,8 +428,8 @@ describe("stats", () => {
     const env = await connected();
     const id = await newAutomation(env, "dm");
     await api(env, `/admin/flows/${id}/publish`, {});
-    await post(env, dm("m1", "guide", "111"));
-    await post(env, dm("m2", "guide", "222"));
+    await post(env, dm("m1", "guia", "111"));
+    await post(env, dm("m2", "guia", "222"));
     const mid = (await env.DB.prepare(`SELECT mid FROM flow_sends WHERE subscriber_id = '111'`).first<{ mid: string }>())!.mid;
     const read = (from: string, m: string, to = ME) => ({ object: "instagram", entry: [{ id: ME, time: 1, messaging: [{ sender: { id: from }, recipient: { id: to }, timestamp: ++at, read: { mid: m } }] }] });
     await post(env, read(ME, mid, "111")); // The owner reading the thread themselves: not the lead
@@ -484,8 +484,8 @@ describe("stats", () => {
     expect(sends()).toHaveLength(2);
     // Taps in a test run work like the real thing.
     const testSend = await env.DB.prepare(`SELECT id FROM flow_sends WHERE trigger_id = ?1 ORDER BY id DESC`).bind(-id).first<{ id: number }>();
-    await post(env, tap("Send it", `b:${testSend!.id}:send`));
-    expect(textOf(sent()[2])).toBe("here you go 🎁");
+    await post(env, tap("Quero receber", `b:${testSend!.id}:send`));
+    expect(textOf(sent()[2])).toBe("aqui está 🎁");
     // None of it counts for the real automation, and it isn't listed anywhere.
     expect((await env.DB.prepare(`SELECT COUNT(*) n FROM flow_sends WHERE trigger_id = ?1`).bind(id).first<{ n: number }>())!.n).toBe(0);
     expect(await (await get(env, "/admin/automations")).text()).not.toContain(`test of #${id}`);

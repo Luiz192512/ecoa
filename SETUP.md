@@ -112,7 +112,7 @@ Agora, de uma **segunda** conta do Instagram:
 1. **Uma DM.** Ela aparece na Caixa de entrada em segundos. Se não chegar: o app não está publicado (passo 8), o webhook não está configurado (`npm run check` avisa) ou o convite de testador não foi aceito (passo 9). Se chegar só depois de um minuto, a Página não foi compartilhada no login.
 2. **Uma automação de comentário.** Automações → **Nova automação** → modelo **Comentário → link na DM** → escolha o post, uma palavra de teste e o link → **Publicar**. Comente a palavra pela segunda conta: a DM chega em segundos.
 
-Os modelos vêm com textos em inglês: ajuste antes de publicar de verdade.
+Os modelos vêm com textos genéricos (YouTube, IA, guia grátis): ajuste para o seu negócio antes de publicar de verdade.
 
 ## 6. Ligar a publicação: chaves do Ecoa
 
