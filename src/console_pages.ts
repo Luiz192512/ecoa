@@ -8,7 +8,7 @@ import { icon } from "./theme";
 export async function profilePage(env: Env, who: Role): Promise<Response> {
   const acct = await me(env);
   const account = acct?.username
-    ? `<div class="acct">${meAvatar(acct)}<div><b>${esc(acct.name || acct.username)}</b><br><small>@${esc(acct.username)} · a conta do Instagram pela qual o FewChat envia</small></div></div>`
+    ? `<div class="acct">${meAvatar(acct)}<div><b>${esc(acct.name || acct.username)}</b><br><small>@${esc(acct.username)} · a conta do Instagram pela qual o Ecoa envia</small></div></div>`
     : `<div class="acct">${meAvatar(null)}<div><b>Nenhuma conta do Instagram conectada</b><br><small>Conecte uma para começar a receber DMs e comentários.</small></div></div>`;
   return page(
     "Profile",
@@ -44,7 +44,7 @@ const HELP: [q: string, a: string][] = [
   ["Posso mandar DM para novos seguidores?", "Não pela API do Instagram: ela não tem evento de novo seguidor. Os gatilhos que existem são palavra-chave em comentário, resposta a story, palavra-chave em DM e mensagem de boas-vindas."],
   [
     "Um comentário não recebeu DM. O que aconteceu?",
-    "Cada pessoa recebe uma DM por automação, então um segundo comentário é ignorado. O Instagram também limita as respostas privadas por hora: acima do limite, elas esperam em uma fila e saem conforme abre espaço. As falhas aparecem em Problemas de entrega, no Início.",
+    "Cada pessoa recebe uma DM por automação, então um segundo comentário é ignorado. O Instagram também limita as respostas privadas por hora: acima do limite, elas esperam em uma fila e saem conforme abre espaço. As falhas aparecem em Problemas de entrega, na página DMs.",
   ],
   ["Onde foi parar a chave da IA?", "O setter de IA agora tem uma página própria. Ligue ou desligue por lá, para a conta toda, ou em qualquer conversa da Caixa de entrada, só para aquela conversa."],
 ];

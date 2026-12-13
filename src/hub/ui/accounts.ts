@@ -110,7 +110,7 @@ function accountRow(a: SocialAccount, spaces: Workspace[], dm: SocialAccount | u
 
 function connectRow(n: Network, ws: Workspace): string {
   const alt = n === "instagram" ? `<a class="alt" href="${esc(start("instagram", ws.id))}">Instagram sem Página do Facebook</a>` : "";
-  return `<div class="row"><div class="who">${glyph(n)}<div><b>${NET[n]}</b><span class="sub">Nenhuma conta conectada</span></div></div>
+  return `<div class="row"><div class="who">${glyph(n)}<div><b>${NET[n]}</b><span class="sub">Nenhuma conta conectada${n === "linkedin" ? ". Só perfil pessoal, sem métricas; o acesso vale 60 dias" : ""}</span></div></div>
 <div class="act"><a class="b" href="${esc(start(START[n], ws.id))}" aria-label="Conectar ${NET[n]} em ${esc(ws.name)}">Conectar ${NET[n]}</a>${alt}</div></div>`;
 }
 

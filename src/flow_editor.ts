@@ -597,7 +597,7 @@ function ruleText(r) {
   var not = r.op === "not";
   switch (r.field) {
     case "tag": return (not ? "Não tem a etiqueta " : "Tem a etiqueta ") + (r.value || "…");
-    case "stage": return "Etapa " + (not ? "não é " : "é ") + (r.value || "…");
+    case "stage": return "Etapa " + (not ? "não é " : "é ") + (B.stageNames[r.value] || r.value || "…");
     case "keyword": return "Última mensagem " + (not ? "não contém " : "contém ") + (r.value || "…");
     case "follows": return not ? "Não segue você" : "Segue você";
     case "paused": return not ? "A IA está ligada para a pessoa" : "A IA está pausada para a pessoa";
@@ -607,6 +607,7 @@ function ruleText(r) {
 function actText(a) {
   if (a.type === "start_automation") return autoName(a.value);
   if (a.type === "pause_ai" || a.type === "resume_ai" || a.type === "handoff") return a.type === "handoff" ? "A IA assume daqui" : "";
+  if (a.type === "set_stage") return B.stageNames[a.value] || a.value || "…";
   return a.value || "…";
 }
 
@@ -957,7 +958,7 @@ function lbl(t, extra) { return h("label", null, [t, extra || null]); }
 function xBtn(on, title) { return RO ? null : h("button", { class: "x", title: title || "Remover", onclick: function () { on(); changed(true); } }, "×"); }
 function more(t, on, dis) { return RO ? null : h("button", { class: "lnk", disabled: !!dis, onclick: function () { on(); changed(true); } }, t); }
 function tagList() { return h("datalist", { id: "fe-tags" }, B.tags.map(function (t) { return h("option", { value: t }); })); }
-function stageOpts() { var o = {}; B.stages.forEach(function (s) { o[s] = s.replace("_", " "); }); return o; }
+function stageOpts() { var o = {}; B.stages.forEach(function (s) { o[s] = B.stageNames[s] || s; }); return o; }
 function autoOpts() { var o = { "": "Escolha uma automação" }; B.automations.forEach(function (a) { if (String(a.id) !== String(B.id)) o[a.id] = a.name; }); return o; }
 
 function addTrigger() {
@@ -1001,7 +1002,7 @@ function triggerForm() {
     });
   }
   out.push(lbl(list.length > 1 ? "Gatilho " + (list.map(function (x) { return x.id; }).indexOf(curTrig) + 1) + " de " + list.length : "Quando…"), pick(t.source, opts, function (v) { setSource(t, v); }));
-  if (t.auto) out.push(h("p", { class: "hint", text: "O FewChat adicionou isto quando o Instagram começou a recusar as DMs de comentários deste post, porque a resposta pública pede para mandar a palavra-chave por DM. Ele só responde a uma DM que seja apenas essa palavra, não uma frase que a contenha. Remova se não quiser." }));
+  if (t.auto) out.push(h("p", { class: "hint", text: "O Ecoa adicionou isto quando o Instagram começou a recusar as DMs de comentários deste post, porque a resposta pública pede para mandar a palavra-chave por DM. Ele só responde a uma DM que seja apenas essa palavra, não uma frase que a contenha. Remova se não quiser." }));
   if (t.source === "dm") out.push(h("p", { class: "hint", text: "Uma palavra-chave de DM só pode iniciar uma automação no ar, então a mesma palavra não pode estar em duas." }));
   if (t.source === "comment" || t.source === "dm" || t.source === "story") {
     out.push(lbl("Palavras-chave"), inp(t.keyword === "*" && t.source !== "story" ? "*" : t.keyword, function (v) { t.keyword = v; }, { placeholder: "guia, ia   (* = qualquer coisa)" }));

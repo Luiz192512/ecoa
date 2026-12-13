@@ -14,11 +14,11 @@ const DIAS_LONGOS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado"
 const LINKEDIN_NOTE = "O LinkedIn não entrega métricas de perfil pessoal para apps. Mostramos só quantos posts saíram pelo Ecoa.";
 
 const CSS = `<style>
-.an .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.an .tabs a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;text-decoration:none}
+.an .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;border:0}
+.an .tabs a{flex:0 1 auto;margin:0;display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;max-width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;text-decoration:none}
 .an .tabs a[aria-current]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .an .note{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:19px;color:var(--mut);margin:0 0 12px}
-.an .hm{border-collapse:separate;border-spacing:0;font-size:12px}
+.an .hm{border-collapse:separate;border-spacing:0;font-size:12px;overflow-wrap:normal}
 .an .hm th{font-weight:600;color:var(--mut);padding:0 0 6px;text-align:center}
 .an .hm th[scope=row]{padding:2px 8px 2px 0;text-align:left}
 .an .hm td{padding:2px}
@@ -47,7 +47,7 @@ function heatmap(grid: (number | null)[][]): string {
   const lo = Math.min(7, ...hours), hi = Math.max(21, ...hours);
   const hs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
   const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
-  const fmt = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const fmt = (v: number) => v.toLocaleString("pt-BR", { notation: v >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 });
   const rows = grid
     .map(
       (row, d) =>
@@ -107,7 +107,7 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
     .join("")}</nav>`;
 
   const notes: string[] = [];
-  if (chosen.length && chosen.every((a) => a.network === "linkedin")) notes.push(`<b>LinkedIn sem métricas.</b> ${LINKEDIN_NOTE}`);
+  if (chosen.some((a) => a.network === "linkedin")) notes.push(`<b>LinkedIn sem métricas.</b> ${LINKEDIN_NOTE}`);
   if (chosen.some((a) => a.network === "instagram"))
     notes.push(`O Instagram trocou "Impressões" por "Visualizações" na API. Antes de abril de 2025, a comparação usa impressões e pode variar um pouco.`);
 
@@ -147,7 +147,7 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
         const link = t.url && /^https:\/\//.test(t.url) ? `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Abrir<span class="sr"> o post no ${esc(netName(t.network))} (abre em outra aba)</span></a>` : "";
         const line = (t.caption.split("\n").map((l) => l.trim()).find(Boolean) ?? "").slice(0, 80);
         const d = localParts(t.publishedAt).date;
-        return `<tr><td>${line ? esc(line) : '<span class="sub">Sem legenda</span>'}</td><td><span class="nw">${isNet(t.network) ? glyph(t.network) : ""}${esc(netName(t.network))}</span></td><td class="n">${dayLabel(d)} ${d.slice(0, 4)}</td><td class="n">${num(t.views)}</td><td class="n">${num(t.reach)}</td><td class="n">${num(t.engagements)}</td><td>${link}</td></tr>`;
+        return `<tr><td>${line ? `<span class="clip">${esc(line)}</span>` : '<span class="sub">Sem legenda</span>'}</td><td><span class="nw">${isNet(t.network) ? glyph(t.network) : ""}${esc(netName(t.network))}</span></td><td class="n">${dayLabel(d)} ${d.slice(0, 4)}</td><td class="n">${num(t.views)}</td><td class="n">${num(t.reach)}</td><td class="n">${num(t.engagements)}</td><td>${link}</td></tr>`;
       })
       .join("");
     const topCard = `<section class="card" style="flex:2 1 560px" aria-labelledby="h-top"><div class="ph"><h2 id="h-top">Posts com mais alcance</h2><span>No período</span></div>${

@@ -15,6 +15,12 @@ const KIND: Record<Network, string> = { instagram: "Conta profissional do Instag
 const GLYPH: Record<Network, [string, string]> = { instagram: ["IG", "#b4237a"], facebook: ["FB", "#1b5fd1"], linkedin: ["LI", "#0f766e"] };
 // Caption limits the counters show (validate.ts is what enforces them).
 export const LIMIT: Record<Network, number> = { instagram: 2200, facebook: 63206, linkedin: 3000 };
+// What each network takes, shown under its caption. The numbers are validate.ts's LIMITS (and docs/hub/plan.md).
+const NET_NOTE: Record<Network, string> = {
+  instagram: "Instagram: precisa de mídia. Foto JPEG até 8 MB, de 4:5 a 1,91:1; carrossel de 2 a 10 fotos; reel de 3 s a 15 min, até 300 MB; story em vídeo até 60 s e 100 MB.",
+  facebook: "Facebook: até 10 imagens de 4 MB cada, ou um vídeo de até 20 min e 1 GB; reel de 3 a 90 s.",
+  linkedin: "LinkedIn: até 20 imagens (JPG, PNG ou GIF), ou um vídeo MP4 de 3 s a 30 min, até 500 MB. Só perfil pessoal, sem métricas; o acesso vale 60 dias e depois é preciso reconectar em Contas.",
+};
 // options.kind per network; anything else from the browser is dropped.
 const FORMATS: Record<Network, [string, string][]> = {
   instagram: [["feed", "Feed"], ["reel", "Reel"], ["story", "Story"], ["carousel", "Carrossel"]],
@@ -116,7 +122,7 @@ export const HUB_CSS = `<style>
 .hb .err:empty{display:none}
 .hb .card h2{font-size:16px;line-height:22px;font-weight:600;margin:0 0 12px}
 .hb .empty{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
-.hb .empty .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--mut)}
+.hb .empty .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--mut);background:none;padding:0}
 .hb .empty p{margin:0;font-size:13px;line-height:19px;color:var(--mut)}
 @media (prefers-reduced-motion:reduce){.hb *{transition:none!important}}
 </style>`;
@@ -134,7 +140,7 @@ const CSS = `<style>
 .cx .cnt b{color:var(--ink);font-variant-numeric:tabular-nums}
 .cx .cnt .over,.cx .cnt .over b{color:var(--down)}
 .cx [role=tablist]{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
-.cx [role=tab]{display:inline-flex;align-items:center;gap:8px;width:auto;height:auto;min-height:44px;margin:0;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
+.cx [role=tab]{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left;width:auto;height:auto;min-height:44px;margin:0;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
 .cx [role=tab][aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .cx [role=tab][hidden]{display:none}
 .cx .bd{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor;line-height:16px;color:var(--down)}
@@ -217,6 +223,7 @@ function accountPanel(a: SocialAccount, v: PostView["variants"][number] | undefi
 <label for="c-${k}">Legenda para ${esc(a.name)}</label><textarea id="c-${k}" rows="8" data-own="${v && v.caption !== shared ? 1 : 0}" aria-describedby="n-${k} ep-${k}">${esc(cap)}</textarea>
 <p class="cnt" id="n-${k}"><span><b>0</b> de ${LIMIT[a.network].toLocaleString("pt-BR")} caracteres</span>${a.network === "instagram" ? "<span><b>0</b> de 30 hashtags</span>" : ""}</p>
 <span class="sub">Mudou aqui? Esta conta deixa de seguir a legenda principal.</span>
+<p class="sub" style="margin:8px 0 0">${NET_NOTE[a.network]}</p>
 ${fmt || auto ? `<div class="opts">${fmt}${auto}</div>` : ""}<ul class="err" id="ep-${k}"></ul></div>`;
 }
 

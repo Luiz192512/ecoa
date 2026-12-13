@@ -71,8 +71,8 @@ describe("home", () => {
     expect(tile(html, "Mensagens recebidas")).toEqual(["5", "+400%"]); // 4 comments-turned-DMs + 1 reply; the tap isn't one
     expect(tile(html, "Quem mandou mensagem")).toEqual(["4", "+300%"]);
     expect(tile(html, "Alcance das automações")).toEqual(["4", "+300%"]);
-    expect(tile(html, "Taxa de resposta")).toEqual(["25%", "+25 pts"]);
-    expect(tile(html, "Taxa de cliques")).toEqual(["50%", "+50 pts"]);
+    expect(tile(html, "Taxa de resposta")).toEqual(["25%", "+25 p.p."]);
+    expect(tile(html, "Taxa de cliques")).toEqual(["50%", "+50 p.p."]);
     // The funnel: share of the four who got a DM.
     const row = (label: string) => html.match(new RegExp(`<div class="fb-l">${label}.*?<b>(\\d+)</b>([^<]*)`, "s"))?.slice(1);
     expect(row("Recebeu DM de automação")).toEqual(["4", "100%"]);

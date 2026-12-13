@@ -16,6 +16,16 @@ import { icon } from "./theme";
 const DAY = 24 * 60 * 60 * 1000;
 const SCOPE = `(?2 = 'admin' OR l.test = 1) AND l.members IS NULL`; // group chats aren't contacts
 const NOT_TAP = `m.text NOT LIKE '[tapped]%'`; // a button tap lands as a lead message; it isn't one
+// Display names for the kinds stored in `errors` (and the ones recentProblems builds); the stored values don't change.
+const PROBLEM: Record<string, string> = {
+  "comment DM": "DM de comentário", "comment DM waiting to retry": "DM de comentário aguardando nova tentativa", "flow message": "Mensagem de automação", "AI reply send": "Envio de resposta da IA",
+  "public reply": "Resposta pública", "refused comment reply": "Resposta pública a DM recusada", "backlog public reply": "Resposta pública atrasada", "auto DM trigger": "Gatilho automático de DM",
+  "next post lock": "Vínculo com o próximo post", "fast reply": "Resposta imediata", "DM flow": "Automação de DM", "button tap": "Toque em botão", "flow run": "Execução de automação",
+  broadcast: "Envio em massa", "send job": "Fila de envio", "DM sync": "Sincronização de DMs", profiles: "Perfis", "token refresh": "Renovação do acesso ao Instagram",
+  "AI draft": "Rascunho da IA", "AI follow-up": "Acompanhamento da IA", request: "Pedido ao Ecoa", "hub-publish": "Publicação de post", "hub-bind": "Automação no post publicado",
+  "hub-insights": "Métricas das contas", "hub-oauth": "Conexão de conta", "hub-refresh": "Renovação de acesso das contas",
+};
+
 const SOURCE: Record<string, string> = { comment: "Palavra-chave em comentário", dm: "Palavra-chave na DM", story: "Resposta ao story", mention: "Menção no story", welcome: "Mensagem de boas-vindas", none: "Iniciada por outra automação" };
 
 export interface Inbound {
@@ -61,7 +71,7 @@ function delta(cur: number | null, prev: number | null | undefined, kind: "count
   if (kind === "count" && !prev) return cur ? `<small class="up">${icon("up", 12, 2.4)}Antes era 0</small>` : `<small>Sem mudança</small>`;
   const d = kind === "pts" ? Math.round((cur - prev) * 10) / 10 : Math.round((100 * (cur - prev)) / prev);
   if (!d) return `<small>Sem mudança</small>`;
-  return `<small class="${d > 0 ? "up" : "down"}">${icon(d > 0 ? "up" : "down", 12, 2.4)}${d > 0 ? "+" : ""}${num(d)}${kind === "pts" ? " pts" : "%"}</small>`;
+  return `<small class="${d > 0 ? "up" : "down"}">${icon(d > 0 ? "up" : "down", 12, 2.4)}${d > 0 ? "+" : d < 0 ? "\u2212" : ""}${num(Math.abs(d))}${kind === "pts" ? " p.p." : "%"}</small>`;
 }
 
 const first1 = async <T>(D: D1Database, sql: string, ...binds: unknown[]) => (await D.prepare(sql).bind(...binds).first<T>()) as T;
@@ -227,7 +237,7 @@ export async function homePage(env: Env, who: Role, range: Range, now: number, t
 
   const problemsCard = problems.length
     ? `<div class="card"><div class="ph"><div><h2>Problemas de entrega</h2><p>O que não foi enviado nas últimas 24 horas. Seu celular recebe um alerta quando um deles continua acontecendo.</p></div></div>
-${problems.map((p) => `<div class="row"><span><b>${esc(p.kind)} ×${p.n}</b><br><small>${esc((p.detail ?? "").split("\n")[0].slice(0, 200))}</small></span><span class="st">${agoLong(now - p.last_at)}</span></div>`).join("")}</div>`
+${problems.map((p) => `<div class="row"><span><b>${esc(PROBLEM[p.kind] ?? p.kind)} ×${p.n}</b><br><small>${esc((p.detail ?? "").split("\n")[0].slice(0, 200))}</small></span><span class="st">${agoLong(now - p.last_at)}</span></div>`).join("")}</div>`
     : "";
 
   const ranges = (Object.keys(RANGES) as Range[])

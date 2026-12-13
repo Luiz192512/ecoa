@@ -136,17 +136,19 @@ export const DASH_CSS = `<style>
 .hb .ph{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin:0 0 14px}
 .hb .ph span{font-size:12px;color:var(--mut)}
 .hb .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.hb .card .stats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin:0 0 12px}
+.hb .card .stats{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));margin:0 0 12px}
 .hb .card .stat{padding:10px 12px}.hb .card .stat b{font-size:20px;line-height:26px;font-weight:700}
 .hb .dl{display:block;font-size:12px;font-weight:600;line-height:16px;white-space:nowrap;color:var(--mut)}
 .hb .dl.up{color:var(--up)}.hb .dl.dn{color:var(--down)}
 .hb .box{position:relative;overflow-x:auto}
-.hb table.ht{width:100%;border-collapse:collapse;font-size:13px;line-height:19px}
+.hb table.ht{width:100%;border-collapse:collapse;font-size:13px;line-height:19px;overflow-wrap:normal} /* a wide table scrolls in its .box */
+.hb .ht .clip{display:block;width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb .ht .ferr{width:200px;overflow-wrap:anywhere}
 .hb .ht th,.hb .ht td{text-align:left;padding:10px 12px 10px 0;border-top:1px solid var(--line);vertical-align:top}
 .hb .ht thead th{font-size:12px;font-weight:600;color:var(--mut);border-top:0;white-space:nowrap}
 .hb .ht .n{font-variant-numeric:tabular-nums;white-space:nowrap}
 .hb .ht .n b{display:block;font-size:15px}
-.hb .ht form{margin:0}
+.hb .ht form{margin:0 0 4px}
 .hb .nw{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .hb .gls{display:inline-flex;gap:4px}
 .hb .lim{display:block;font-size:11px;font-weight:600;color:var(--warn)}
@@ -154,7 +156,8 @@ export const DASH_CSS = `<style>
 .hb .att{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--down);border-radius:8px;padding:4px 16px;margin:0 0 16px}
 .hb .att>div{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px 0}
 .hb .att>div+div{border-top:1px solid var(--line)}
-.hb .att .why{flex:1 1 260px;font-size:13px;color:var(--mut)}
+.hb .att .why{flex:1 1 260px;min-width:0;font-size:13px;color:var(--mut)}
+.hb .att .why,.hb .ferr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .hb .chp{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
 .hb .chp.bad{color:var(--down)}.hb .chp.lim2{color:var(--warn)}
 .hb .week{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 16px;color:var(--mut)}
@@ -171,6 +174,7 @@ export const DASH_CSS = `<style>
 const DOWN_REASON = "O acesso expirou ou foi revogado. Reconecte para voltar a publicar.";
 const LIMITED_REASON = "A rede limita o que o Ecoa consegue ler desta conta. Os números podem chegar com atraso.";
 const LINKEDIN = "O LinkedIn não dá métricas de perfil pessoal";
+const ATT_FAILED = 5; // failed posts listed in the attention strip; the calendar has the rest
 
 const accLabel = (a: { network: Network; name: string }) => `${NET[a.network]}: ${esc(a.name)}`;
 
@@ -188,7 +192,7 @@ interface Perf {
 }
 
 function perfRow({ a, k, cur, prev }: Perf, p: Period): string {
-  const head = `<th scope="row"><span class="nw">${glyph(a.network)}${NET[a.network]}</span><span class="sub">${esc(a.name)}</span>${a.status === "limited" || a.network === "linkedin" ? `<span class="lim">Limitado pela rede</span>` : ""}</th>`;
+  const head = `<th scope="row"><span class="nw">${glyph(a.network)}${NET[a.network]}</span><span class="sub clip" title="${esc(a.name)}">${esc(a.name)}</span>${a.status === "limited" || a.network === "linkedin" ? `<span class="lim">Limitado pela rede</span>` : ""}</th>`;
   if (a.network === "linkedin")
     return `<tr>${head}<td colspan="5" style="color:var(--mut)">${LINKEDIN}. Aqui só contamos o que o Ecoa publicou: ${num(k.now.posts)} ${k.now.posts === 1 ? "post" : "posts"} no período.</td></tr>`;
   const cell = (v: number | null, b: number | null, kind: "count" | "rate" = "count") => `<td class="n"><b>${kind === "rate" ? pct(v) : num(v)}</b>${delta(v, b, kind)}</td>`;
@@ -231,11 +235,13 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
     const act = bad && edit && !a.dmEngine ? `<a class="b pri" href="/admin/hub/oauth/${a.network}/start?workspace=${esc(encodeURIComponent(a.workspaceId))}">Reconectar conta</a>` : "";
     att.push(`<div>${glyph(a.network)}<b>${accLabel(a)}</b>${chip}<span class="why">${bad ? (a.dmEngine ? "Reconecte a conta de DMs em Configurações." : DOWN_REASON) : LIMITED_REASON}</span>${act}</div>`);
   }
-  for (const post of recent)
-    for (const v of post.variants.filter((x) => x.status === "failed"))
+  const failedNow = recent.flatMap((post) => post.variants.filter((x) => x.status === "failed").map((v) => ({ post, v })));
+  for (const { post, v } of failedNow.slice(0, ATT_FAILED))
       att.push(
         `<div>${glyph(v.network)}<b>${NET[v.network]}: ${esc(v.accountName)}</b><span class="chp bad">Falhou</span><span class="why">${esc(postTitle(post))}${v.error ? `: ${esc(v.error)}` : ""}</span><a class="b" href="/admin/hub/posts/${esc(encodeURIComponent(post.id))}">Ver post</a></div>`,
       );
+  const rest = failedNow.length - ATT_FAILED;
+  if (rest > 0) att.push(`<div><span class="why">Mais ${num(rest)} ${rest === 1 ? "falha" : "falhas"} nos últimos 7 dias.</span><a class="b" href="/admin/hub/calendar${qs(keep)}">Ver no calendário</a></div>`);
   const attention = att.length ? `<section class="att" aria-label="Precisa de atenção">${att.join("")}</section>` : "";
 
   const count = (...s: string[]) => weekPosts.filter((x) => s.includes(x.status)).length;
@@ -289,11 +295,11 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
         ? failed
             .map(
               (v) =>
-                `<form method="post" action="/admin/hub/posts/${id}"><input type="hidden" name="action" value="retry"><input type="hidden" name="variant" value="${esc(v.id)}"><button type="submit" class="b">Tentar de novo${failed.length > 1 ? `<span class="sr"> no ${NET[v.network]}</span>` : ""}</button></form>`,
+                `<form method="post" action="/admin/hub/posts/${id}"><input type="hidden" name="action" value="retry"><input type="hidden" name="variant" value="${esc(v.id)}"><button type="submit" class="b">Tentar de novo${failed.length > 1 ? `${glyph(v.network, true)}<span class="sr"> no ${NET[v.network]}</span>` : ""}</button></form>`,
             )
             .join("") + (post.status === "draft" ? `<a class="b" href="/admin/hub/compose?post=${id}">Continuar</a>` : "")
         : "";
-      return `<tr><td class="n">${whenText(post, today)}</td><td><a href="/admin/hub/posts/${id}" style="font-weight:600">${esc(postTitle(post))}</a>${err ? `<span class="ferr">${esc(err)}</span>` : ""}</td><td><span class="gls">${nets
+      return `<tr><td class="n">${whenText(post, today)}</td><td><a class="clip" href="/admin/hub/posts/${id}" style="font-weight:600">${esc(postTitle(post))}</a>${err ? `<span class="ferr">${esc(err)}</span>` : ""}</td><td><span class="gls">${nets
         .map((n) => `${glyph(n)}<span class="sr">${NET[n]}</span>`)
         .join("")}</span></td><td>${pill(POST_STATUS[post.status], post.status)}</td><td>${acts}</td></tr>`;
     })

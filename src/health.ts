@@ -56,7 +56,7 @@ const notComment = (f: string) =>
 
 const WAITING = "comment DM waiting to retry";
 // Instagram's wording when it's refusing new conversations (see comments.ts): reads as broken, so say what it means.
-const CAPPED = "Instagram is limiting new conversations for now. These retry by themselves once it eases off, and each commenter gets a public reply asking them to DM the keyword.";
+const CAPPED = "O Instagram está limitando conversas novas por enquanto. Elas são reenviadas sozinhas quando o limite aliviar, e quem comentou recebe uma resposta pública pedindo a palavra-chave por DM.";
 
 export async function recentProblems(d1: D1Database, since: number): Promise<Problem[]> {
   const { results } = await d1

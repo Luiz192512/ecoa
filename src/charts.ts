@@ -19,7 +19,7 @@ export function niceStep(max: number, ticks = 4): number {
   return m * p;
 }
 
-const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${String(Math.round(n / 100) / 10).replace(".", ",")}k` : String(n));
+const short = (n: number) => (n >= 1e6 ? `${String(Math.round(n / (n >= 1e9 ? 1e8 : 1e5)) / 10).replace(".", ",")}${n >= 1e9 ? " bi" : " mi"}` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${String(Math.round(n / 100) / 10).replace(".", ",")}k` : String(n));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const VW = 1000; // SVG units; the plot stretches, so these are proportions
