@@ -272,6 +272,8 @@ export const facebook: NetworkAdapter = {
 
     const perms = await meta<{ data?: { permission: string; status: string }[] }>("permissions", `${GRAPH}/me/permissions`, bearer(tokens.access));
     const scopes = (perms.data ?? []).filter((p) => p.status === "granted").map((p) => p.permission);
+    // The id Meta's removal callbacks name. A failure here never blocks connecting.
+    const metaUserId = await meta<{ id?: string }>("user", `${GRAPH}/me?fields=id`, bearer(tokens.access)).then((m) => m.id, () => undefined);
 
     // Page tokens read with a long-lived user token have no expiry. Field expansion gets the linked Instagram account
     // in the same call (one call per 100 Pages instead of one per Page).
@@ -303,7 +305,7 @@ export const facebook: NetworkAdapter = {
         });
       }
     }
-    return { tokens, accounts };
+    return { tokens, accounts: accounts.map((a) => ({ ...a, metaUserId })) };
   },
 
   // Page tokens (expiresAt null) don't expire; a user token is re-exchanged while it is still valid.

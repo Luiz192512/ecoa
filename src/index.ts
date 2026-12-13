@@ -27,6 +27,7 @@ import { learnFromHandoffs } from "./learn";
 import { runSendJobs, tick, type Env, type SendJob } from "./setter";
 import { ping } from "./live";
 import { hubRoute } from "./hub/routes";
+import { forgetTokensOf } from "./hub/accounts";
 import { refreshTokensHourly } from "./hub/refresh";
 import { serveMedia } from "./hub/media";
 import { publishTick, runPublishJobs } from "./hub/publish";
@@ -286,12 +287,16 @@ async function handleRevoke(req: Request, env: Env, pathname: string): Promise<R
   const live = await parseSignedRequest(inUseSecret(env, token), sr);
   // The other app (the login an install moved off): only its old token goes, never the one in use.
   const other = !live && env.META_UNIFIED_APP_SECRET ? await parseSignedRequest(unifiedToken(token) ? env.META_APP_SECRET : env.META_UNIFIED_APP_SECRET, sr) : null;
-  if (!live && !other) return new Response("bad signed_request", { status: 400 });
+  // Ecoa's Instagram Login app signs its own.
+  const ig = !live && !other ? await parseSignedRequest((env as HubEnv).INSTAGRAM_APP_SECRET ?? "", sr) : null;
+  const signed = live ?? other ?? ig;
+  if (!signed) return new Response("bad signed_request", { status: 400 });
+  await forgetTokensOf(env.DB, signed.user_id, Date.now());
   // Meta sends this for anyone who removes the app, a brand's Page owner connected on Contas included, and its app-scoped
   // user_id can't be matched to the owner: drop the DM login only once Meta refuses its token.
   if (live) {
     if (token && (await tokenRefused(token))) await env.DB.prepare(`DELETE FROM settings WHERE key IN ('ig_token', 'ig_token_at', 'ig_user_id', 'page_id', 'page_token', 'page_checked_at')`).run();
-  } else await env.DB.prepare(`DELETE FROM settings WHERE key = 'ig_token_previous'`).run();
+  } else if (other) await env.DB.prepare(`DELETE FROM settings WHERE key = 'ig_token_previous'`).run();
   if (pathname === "/deauthorize") return new Response("ok");
   const code = crypto.randomUUID();
   return Response.json({ url: `${new URL(req.url).origin}/data-deletion?code=${code}`, confirmation_code: code });

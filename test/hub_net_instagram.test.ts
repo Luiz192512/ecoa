@@ -55,7 +55,7 @@ describe("instagram.exchange", () => {
         expect(q.get("client_secret")).toBe("sekret-xyz");
         return reply({ access_token: "long-tok", token_type: "bearer", expires_in: 5184000 });
       }
-      if (url.includes("/me?fields=user_id,username,profile_picture_url")) {
+      if (url.includes("/me?fields=id,user_id,username,profile_picture_url")) {
         expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer long-tok");
         return reply({ user_id: "17841400000000001", username: "enz", profile_picture_url: "https://cdn/p.jpg" });
       }
@@ -74,6 +74,7 @@ describe("instagram.exchange", () => {
         avatarUrl: "https://cdn/p.jpg",
         scopes: ["instagram_business_basic", "instagram_business_content_publish"],
         tokenExpiresAt: tokens.expiresAt,
+        metaUserId: "17841400000000001,999",
       },
     ]);
   });

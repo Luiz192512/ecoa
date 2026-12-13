@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
-import { listAccounts, loadTokens, saveWorkspace } from "../src/hub/accounts";
+import { forgetTokensOf, listAccounts, loadTokens, saveWorkspace } from "../src/hub/accounts";
 import { importKey } from "../src/hub/crypto";
 import { adapters } from "../src/hub/net";
 import { oauthCallback, oauthStart } from "../src/hub/oauth";
@@ -163,5 +163,20 @@ describe("oauthCallback", () => {
     expect(erro(r)).toBe("failed");
     expect(spy).not.toHaveBeenCalled();
     expect(await count(env)).toBe(0);
+  });
+});
+
+describe("removing the app", () => {
+  it("erases the tokens of the accounts that person connected, and only those", async () => {
+    const db = makeD1();
+    const add = (id: string, who: string) =>
+      db.prepare("INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, token_sealed, created_at, updated_at, meta_user_id) VALUES (?1, 'default', 'facebook', ?1, ?1, 'x', 0, 0, ?2)").bind(id, who).run();
+    await add("a", "111");
+    await add("b", "999,222");
+    await add("c", "1111");
+    await forgetTokensOf(db, "111", 1);
+    await forgetTokensOf(db, "222", 1);
+    const { results } = await db.prepare("SELECT id FROM hub_accounts WHERE token_sealed IS NOT NULL").all();
+    expect(results).toEqual([{ id: "c" }]);
   });
 });

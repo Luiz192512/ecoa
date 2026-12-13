@@ -323,9 +323,11 @@ describe("deauthorize / data deletion callbacks", () => {
   it("keeps the DM login while Meta still accepts its token (someone else removed the app)", async () => {
     const env = makeEnv();
     await db.setSetting(env.DB, "ig_token", "tok");
+    await env.DB.prepare("INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, token_sealed, created_at, updated_at, meta_user_id) VALUES ('h', 'default', 'facebook', 'p', 'p', 'x', 0, 0, '99999')").run();
     const req = new Request("https://x/deauthorize", { method: "POST", body: new URLSearchParams({ signed_request: await signed("appsecret", "99999") }) });
     expect((await worker.fetch(req, env, ctx)).status).toBe(200);
     expect(await db.getSetting(env.DB, "ig_token")).toBe("tok");
+    expect(await env.DB.prepare("SELECT token_sealed, status FROM hub_accounts WHERE id = ?").bind("h").first()).toEqual({ token_sealed: null, status: "reconnect" });
   });
 
   it("drops the Instagram connection and returns a confirmation code", async () => {

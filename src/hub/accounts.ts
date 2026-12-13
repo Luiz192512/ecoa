@@ -66,15 +66,23 @@ export async function saveAccount(db: D1Database, workspaceId: string, a: Accoun
   const sealed = await seal(JSON.stringify(tokens), key, id);
   const row = await db
     .prepare(
-      `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, avatar_url, status, scopes, token_sealed, token_expires_at, dm_engine, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, 0, ?, ?)
+      `INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, avatar_url, status, scopes, token_sealed, token_expires_at, dm_engine, created_at, updated_at, meta_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, 0, ?, ?, ?)
        ON CONFLICT(network, external_id) DO UPDATE SET name = excluded.name, avatar_url = excluded.avatar_url, status = 'ok',
-         scopes = excluded.scopes, token_sealed = excluded.token_sealed, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at
+         scopes = excluded.scopes, token_sealed = excluded.token_sealed, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at, meta_user_id = excluded.meta_user_id
        RETURNING id`,
     )
-    .bind(id, workspaceId, a.network, a.externalId, a.name, a.avatarUrl, JSON.stringify(a.scopes), sealed, tokens.expiresAt, now, now)
+    .bind(id, workspaceId, a.network, a.externalId, a.name, a.avatarUrl, JSON.stringify(a.scopes), sealed, tokens.expiresAt, now, now, a.metaUserId ?? null)
     .first<{ id: string }>();
   return row!.id;
+}
+
+// The person removed the app (or asked for deletion): their sealed tokens go; the accounts stay, asking to reconnect.
+export async function forgetTokensOf(db: D1Database, metaUserId: string, now: number): Promise<void> {
+  await db
+    .prepare("UPDATE hub_accounts SET token_sealed = NULL, token_expires_at = NULL, status = 'reconnect', updated_at = ?1 WHERE token_sealed IS NOT NULL AND instr(',' || meta_user_id || ',', ',' || ?2 || ',') > 0")
+    .bind(now, metaUserId)
+    .run();
 }
 
 export async function setStatus(db: D1Database, id: string, status: AccountStatus, now: number): Promise<void> {

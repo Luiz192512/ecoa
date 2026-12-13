@@ -231,8 +231,8 @@ export const instagram: NetworkAdapter = {
     const tokens: TokenSet = { access: long.access_token, expiresAt: expiry(now, long.expires_in), extra: { issuedAt: String(now) } };
 
     // 3. The account: user_id is the professional account id (the one webhooks and settings.ig_account_id use).
-    const r3 = await fetch(`${IG_GRAPH}/me?fields=user_id,username,profile_picture_url`, { headers: { Authorization: `Bearer ${tokens.access}` } });
-    const me = await json<{ user_id?: string | number; username?: string; profile_picture_url?: string } & MetaError>(r3);
+    const r3 = await fetch(`${IG_GRAPH}/me?fields=id,user_id,username,profile_picture_url`, { headers: { Authorization: `Bearer ${tokens.access}` } });
+    const me = await json<{ id?: string; user_id?: string | number; username?: string; profile_picture_url?: string } & MetaError>(r3);
     if (!r3.ok || !me.user_id) throw fail("profile", r3.status, me);
     const account: AccountDraft = {
       network: "instagram",
@@ -241,6 +241,8 @@ export const instagram: NetworkAdapter = {
       avatarUrl: me.profile_picture_url ?? null,
       scopes: granted?.length ? granted : SCOPES,
       tokenExpiresAt: tokens.expiresAt,
+      // Meta doesn't say which of its ids the removal callbacks name, so all of them are kept.
+      metaUserId: [...new Set([me.id, me.user_id, short.user_id].filter(Boolean).map(String))].join(","),
     };
     return { tokens, accounts: [account] };
   },

@@ -83,6 +83,7 @@ export interface NetworkAdapter {
 
 // What exchange() returns per account found (one login can return several Pages).
 export type AccountDraft = Pick<SocialAccount, "network" | "externalId" | "name" | "avatarUrl" | "scopes" | "tokenExpiresAt"> & {
+  metaUserId?: string; // who connected it (Meta only), so removing the app can erase the token
   tokens?: TokenSet; // per-account tokens (a Facebook Page's own token); falls back to the login's tokens
 };
 

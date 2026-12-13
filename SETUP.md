@@ -142,7 +142,9 @@ No mesmo app da Meta:
 2. **Facebook Login for Business → Configurations → Create configuration**: tipo **User access token**, ativos Pages e Instagram accounts, permissões `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`. O ID vai no `.env` como `META_HUB_LOGIN_CONFIG_ID` (não é o mesmo da seção 4).
 3. Em **Valid OAuth redirect URIs**, acrescente `<url>/admin/hub/oauth/facebook/callback`.
 
-**Só se houver conta do Instagram sem Página:** no produto Instagram do app, cadastre o redirect `<url>/admin/hub/oauth/instagram/callback` e coloque o Instagram app ID e secret no `.env` como `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`.
+4. Em **Facebook Login for Business → Settings**, preencha **Deauthorize callback URL** com `<url>/deauthorize`. Assim, se alguém remover o app, o Ecoa apaga os tokens das contas que essa pessoa conectou. Contas conectadas antes de dezembro de 2026 precisam ser reconectadas uma vez para isso valer.
+
+**Só se houver conta do Instagram sem Página:** no produto Instagram do app, cadastre o redirect `<url>/admin/hub/oauth/instagram/callback`, o deauthorize `<url>/deauthorize`, a exclusão de dados `<url>/data-deletion` e coloque o Instagram app ID e secret no `.env` como `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`.
 
 Para contas que são suas, o acesso padrão da Meta basta: **não precisa de App Review**.
 
