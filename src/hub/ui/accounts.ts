@@ -6,14 +6,13 @@ import { getAccount, listAccounts, listWorkspaces, loadTokens, moveAccount } fro
 import { importKey } from "../crypto";
 import { adapters } from "../net";
 import type { OauthError } from "../oauth";
+import { glyph, HUB_CSS, LIMITED_REASON, NET } from "./compose";
 import type { AccountStatus, HubEnv, Network, SocialAccount, TokenSet, Workspace } from "../types";
 
 const PATH = "/admin/hub/accounts";
 const DAY = 86_400_000;
 const NETS: Network[] = ["instagram", "facebook", "linkedin"];
-const NET: Record<Network, string> = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn" };
 const KIND: Record<Network, string> = { instagram: "Conta profissional do Instagram", facebook: "Página do Facebook", linkedin: "Perfil pessoal do LinkedIn" };
-const GLYPH: Record<Network, [string, string]> = { instagram: ["IG", "#b4237a"], facebook: ["FB", "#1b5fd1"], linkedin: ["LI", "#0f766e"] };
 // One Meta login returns the Pages and the Instagram accounts linked to them, so Instagram also starts at facebook.
 const START: Record<Network, Network> = { instagram: "facebook", facebook: "facebook", linkedin: "linkedin" };
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -31,34 +30,24 @@ const ERRO: Record<OauthError, string> = {
 };
 const STATUS: Record<AccountStatus, [string, string]> = { ok: ["OK", CHECK], reconnect: ["Reconectar", TRIANGLE], limited: ["Limitado pela rede", "info"] };
 
-// --warn is not in theme.ts yet (DESIGN.md): set here with the same light / dark rules, values from DESIGN.md.
+// Buttons, glyphs, messages and the brand dot come from HUB_CSS.
 const CSS = `<style>
-.ac{--warn:#8a5a00}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ac{--warn:#f5b041}}
-:root[data-theme=dark] .ac{--warn:#f5b041}
 .ac .intro{color:var(--mut);margin:0 0 16px;max-width:72ch;line-height:20px}
-.ac .msg{padding:12px 16px;border-radius:8px;border:1px solid currentColor;margin:0 0 16px;font-weight:600;background:var(--panel)}
-.ac .msg.ok{color:var(--up)}.ac .msg.bad{color:var(--down)}
-.ac .ws-h{display:flex;align-items:center;gap:10px;margin:0 0 4px}
-.ac .dot{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--edge,var(--mut))}
+.ac .ws-h{display:flex;align-items:center;gap:10px;margin:0 0 12px}.ac .ws-h h2{margin:0}
 .ac .row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 0;border-top:1px solid var(--line)}
 .ac .who{display:flex;align-items:center;gap:12px;flex:1 1 260px;min-width:0}
 .ac .who b{display:block;overflow-wrap:anywhere}
 .ac .sub{display:block;font-size:12px;line-height:16px;color:var(--mut)}
-.ac .gl{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:6px;color:#fff;font-size:10px;font-weight:700;letter-spacing:.02em;flex:none}
 .ac .dm{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:12px;font-weight:600;color:var(--pri)}
-.ac .st{flex:0 0 200px;display:grid;gap:4px;justify-items:start}
+.ac .st{flex:0 0 200px;display:grid;gap:4px;justify-items:start;white-space:normal}
 .ac .chip2{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
 .ac .ok{color:var(--up)}.ac .reconnect,.ac .past{color:var(--down)}.ac .limited,.ac .soon{color:var(--warn)}
 .ac .mv{flex:0 1 260px;display:flex;align-items:flex-end;gap:8px}.ac .mv>div{flex:1}
 .ac .mv label{margin:0 0 6px}.ac .mv select{margin:0}
 .ac .act{flex:0 1 250px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .ac .act form{margin:0}
-.ac .b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;padding:0 16px;border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none;border:1px solid var(--edge,var(--mut));background:var(--panel);color:var(--ink)}
-.ac .b:hover{filter:brightness(.94);background:var(--panel);text-decoration:none}
-.ac .b.pri{border-color:var(--pri);background:var(--pri);color:#fff}
-.ac .b.dz{color:var(--down)}
-.ac select{min-height:44px}
+.ac select{border-color:var(--edge)}
+.ac details summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:12px;font-weight:600;color:var(--mut)}
 .ac .alt{font-size:12px;display:inline-flex;align-items:center;min-height:32px;color:var(--pri)}
 </style>`;
 
@@ -77,11 +66,10 @@ export function expiry(at: number | null, now: number): { text: string; cls: str
   return { text: `Acesso válido até ${day(at)}`, cls: "" };
 }
 
-const glyph = (n: Network) => `<span class="gl" style="background:${GLYPH[n][1]}" aria-hidden="true">${GLYPH[n][0]}</span>`;
 const start = (n: Network, ws: string) => `/admin/hub/oauth/${n}/start?workspace=${encodeURIComponent(ws)}`;
 const chip = (s: AccountStatus) => {
   const [label, ic] = STATUS[s];
-  return `<span class="chip2 ${s}">${ic === "info" ? icon("info", 14, 2.2) : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>`}${label}</span>`;
+  return `<span${s === "limited" ? ` title="${LIMITED_REASON}"` : ""} class="chip2 ${s}">${ic === "info" ? icon("info", 14, 2.2) : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>`}${label}</span>`;
 };
 
 function accountRow(a: SocialAccount, spaces: Workspace[], dm: SocialAccount | undefined, edit: boolean, now: number): string {
@@ -104,8 +92,8 @@ function accountRow(a: SocialAccount, spaces: Workspace[], dm: SocialAccount | u
     : a.dmEngine
       ? `<div class="act"><button type="button" class="b dz" disabled aria-describedby="d-${k}">Desconectar</button><span class="sub" id="d-${k}">A conta de DMs é trocada em <a href="/admin/settings">Configurações</a></span></div>`
       : `<div class="act">${renew ? `<a class="${renew[1]}" href="${esc(start(START[a.network], a.workspaceId))}">${renew[0]}</a>` : ""}<form method="post" action="${PATH}/${k}/disconnect" onsubmit="return confirm('Desconectar esta conta do Ecoa?')"><button type="submit" class="b dz" aria-label="Desconectar ${esc(a.name)}">Desconectar</button></form></div>`;
-  return `<div class="row"><div class="who">${glyph(a.network)}<div style="min-width:0"><b>${esc(a.name)}</b><span class="sub">${KIND[a.network]}</span>${note}</div></div>
-<div class="st">${chip(a.status)}<span class="sub ${exp.cls}">${exp.text}</span></div>${move}${actions}</div>`;
+  return `<div class="row"><div class="who">${glyph(a.network)}<div style="min-width:0"><b>${esc(a.name)}</b><span class="sub">${KIND[a.network]}</span>${note}${a.scopes.length ? `<details><summary>Permissões (${a.scopes.length})</summary><span class="sub">${a.scopes.map(esc).join(", ")}</span></details>` : ""}</div></div>
+<div class="st">${chip(a.status)}<span class="sub ${exp.cls}">${exp.text}</span>${a.status === "limited" ? `<span class="sub">${LIMITED_REASON}</span>` : ""}</div>${move}${actions}</div>`;
 }
 
 function connectRow(n: Network, ws: Workspace): string {
@@ -134,7 +122,7 @@ ${mine.map((a) => accountRow(a, spaces, dm, edit, now)).join("")}${missing.map((
     })
     .join("");
   const intro = `<p class="intro">Cada conta pertence a uma marca. O acesso de cada rede vence de tempos em tempos; o Ecoa avisa aqui 7 dias antes de vencer. O LinkedIn conecta só o seu perfil pessoal e pede reconexão a cada 60 dias.</p>`;
-  return page("Contas", `${CSS}<div class="ac">${notices}${intro}${cards}</div>`, who, env);
+  return page("Contas", `${HUB_CSS}${CSS}<div class="hb ac">${notices}${intro}${cards}</div>`, who, env);
 }
 
 // POST /admin/hub/accounts/:id/disconnect and /admin/hub/accounts/:id/move (form field workspace). Admin only (routes.ts).

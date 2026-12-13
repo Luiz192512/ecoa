@@ -1,5 +1,5 @@
 // Sample data for the local preview (scripts/preview.sh): about 45 days of DMs from made-up people, six automations,
-// tags, read receipts, button taps and link opens. Prints SQL. Deterministic apart from the clock.
+// tags, read receipts, button taps and link opens, plus the Ecoa hub (brands, accounts, posts, insights). Prints SQL. Deterministic apart from the clock.
 let x = 42; const rnd = () => ((x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 const now = Date.now(), DAY = 864e5, HOUR = 36e5, MIN = 6e4;
@@ -56,4 +56,65 @@ for (let d = 44; d >= 0; d--) {
   }
 }
 out.push(`INSERT INTO settings (key, value) VALUES ('ig_profile', ${q(JSON.stringify({ username: "yourhandle", name: "Sam Lee", pic: null, at: now + 365 * DAY }))});`);
+// Ecoa hub: two brands, five accounts (no tokens), posts in every state, 60 days of insights (30 plus the period before).
+const brands = [["default", "Café da Serra", "#7a4a2a"], ["atelie", "Ateliê Lua", "#6d4fc2"]];
+for (const [id, name, color] of brands)
+  out.push(`INSERT INTO hub_workspaces (id, name, color, created_at) VALUES (${q(id)}, ${q(name)}, ${q(color)}, ${now - 90 * DAY}) ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color;`);
+// [id, brand, network, name, status, token expiry, dm account]
+const accounts = [
+  ["ig-cafe", "default", "instagram", "@cafedaserra", "ok", null, 1],
+  ["fb-cafe", "default", "facebook", "Café da Serra Torrefação Artesanal e Cafeteria da Mantiqueira", "limited", null, 0],
+  ["li-marina", "default", "linkedin", "Marina Prado", "reconnect", now - 2 * DAY, 0],
+  ["ig-lua", "atelie", "instagram", "@atelie.lua", "ok", now + 5 * DAY, 0],
+  ["fb-lua", "atelie", "facebook", "Ateliê Lua", "ok", now + 48 * DAY, 0],
+];
+for (const [id, ws, net, name, status, expires, dm] of accounts)
+  out.push(`INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, status, token_expires_at, dm_engine, scopes, created_at, updated_at) VALUES (${q(id)}, ${q(ws)}, ${q(net)}, ${q("preview-" + id)}, ${q(name)}, ${q(status)}, ${expires ?? "NULL"}, ${dm}, ${q(JSON.stringify(dm ? [] : net === "linkedin" ? ["openid", "profile", "w_member_social"] : net === "facebook" ? ["pages_show_list", "pages_manage_posts", "read_insights"] : ["instagram_basic", "instagram_content_publish"]))}, ${now - 60 * DAY}, ${now});`);
+const long = "Torra nova chegando: o microlote da fazenda Santa Rita, colhido à mão a 1.350 metros, com notas de chocolate, rapadura e laranja. " +
+  "Separamos só 40 pacotes, cada um com a data da torra escrita à mão.\n\nQuem quiser reservar, comenta CAFE aqui embaixo que a gente manda o link por DM. ".repeat(4) + "\n\n#cafeespecial #torrafresca #mantiqueira";
+const captions = [
+  "Bastidores da torra de hoje cedo", long, "Como moer para cada método, em 30 segundos", "Novo horário: agora abrimos aos domingos",
+  "Coleção de cerâmica de inverno", "A receita de coado que mais pedem no balcão", "UmaPalavraSemEspacoNenhumParaQuebrarALinha_" + "cafe".repeat(20),
+  "Sorteio da semana: um kit de degustação para quem marcar um amigo",
+];
+const REFUSED = "A imagem foi recusada: a proporção precisa ficar entre 4:5 e 1,91:1.";
+const EXPIRED = "Conta desconectada: reconecte em Contas";
+const at = (days, hour) => Math.floor((now + days * DAY) / DAY) * DAY + (hour + 3) * HOUR; // Brasília wall clock
+// [status, when, brand, caption, [[account, variant status, error]]]
+const posts = [
+  ["published", at(-27, 9), "default", 0, [["ig-cafe", "published"], ["fb-cafe", "published"]]],
+  ["published", at(-21, 19), "default", 5, [["ig-cafe", "published"], ["li-marina", "published"]]],
+  ["published", at(-16, 12), "atelie", 4, [["ig-lua", "published"], ["fb-lua", "published"]]],
+  ["published", at(-11, 18), "default", 2, [["ig-cafe", "published"]]],
+  ["published", at(-6, 8), "default", 1, [["ig-cafe", "published"], ["fb-cafe", "published"]]],
+  ["published", at(-3, 20), "atelie", 6, [["ig-lua", "published"]]],
+  ["failed", at(-1, 10), "default", 7, [["li-marina", "failed", EXPIRED]]],
+  ["partial", at(-1, 17), "default", 1, [["ig-cafe", "failed", REFUSED], ["fb-cafe", "published"]]],
+  ["scheduled", at(1, 9), "default", 3, [["ig-cafe", "scheduled"], ["fb-cafe", "scheduled"]]],
+  ["scheduled", at(1, 12), "atelie", 4, [["ig-lua", "scheduled"]]],
+  ["scheduled", at(1, 15), "default", 5, [["ig-cafe", "scheduled"]]],
+  ["scheduled", at(1, 18), "default", 0, [["fb-cafe", "scheduled"]]],
+  ["scheduled", at(1, 20), "atelie", 2, [["fb-lua", "scheduled"]]],
+  ["scheduled", at(6, 19), "default", 1, [["ig-cafe", "scheduled"], ["li-marina", "scheduled"]]],
+  ["draft", null, "default", 1, [["ig-cafe", "draft"], ["fb-cafe", "draft"], ["li-marina", "draft"]]],
+  ["draft", null, "atelie", 6, [["ig-lua", "draft"]]],
+];
+posts.forEach(([status, when, ws, cap, variants], i) => {
+  const id = "post-" + (i + 1), made = when === null ? now - HOUR : Math.min(when, now) - DAY;
+  out.push(`INSERT INTO hub_posts (id, workspace_id, status, scheduled_at, created_at, updated_at) VALUES (${q(id)}, ${q(ws)}, ${q(status)}, ${when ?? "NULL"}, ${made}, ${made});`);
+  for (const [acc, st, error] of variants) {
+    const vid = `${id}-${acc}`, done = st === "published";
+    out.push(`INSERT INTO hub_variants (id, post_id, account_id, caption, status, url, error, published_at, updated_at) VALUES (${q(vid)}, ${q(id)}, ${q(acc)}, ${q(captions[cap])}, ${q(st)}, ${done ? q("https://example.com/p/" + vid) : "NULL"}, ${error ? q(error) : "NULL"}, ${done ? when : "NULL"}, ${made});`);
+    if (done && acc !== "li-marina") {
+      const views = 400 + Math.floor(rnd() * 5000);
+      out.push(`INSERT INTO hub_post_daily (variant_id, day, views, reach, likes, comments, shares, saves, clicks, updated_at) VALUES (${q(vid)}, ${q(new Date(now - 3 * HOUR).toISOString().slice(0, 10))}, ${views}, ${Math.floor(views * 0.7)}, ${Math.floor(views * 0.06)}, ${Math.floor(views * 0.01)}, ${Math.floor(views * 0.005)}, ${Math.floor(views * 0.008)}, ${Math.floor(views * 0.01)}, ${now});`);
+    }
+  }
+});
+for (const [acc, base] of [["ig-cafe", 900], ["fb-cafe", 350], ["ig-lua", 520], ["fb-lua", 180]])
+  for (let d = 59; d >= 0; d--) {
+    if (acc === "ig-lua" && d === 9) continue; // a day with no data: charts and sparklines must cope with the gap
+    const reach = Math.round(base * (0.7 + rnd() * 0.6) * (1 + (59 - d) / 120));
+    out.push(`INSERT INTO hub_account_daily (account_id, day, followers, reach, views, engagements, clicks, updated_at) VALUES (${q(acc)}, ${q(new Date(now - d * DAY - 3 * HOUR).toISOString().slice(0, 10))}, ${base * 4 + (59 - d) * 7}, ${reach}, ${Math.round(reach * 1.6)}, ${Math.round(reach * (0.04 + rnd() * 0.04))}, ${Math.round(reach * 0.01)}, ${now});`);
+  }
 console.log(out.join("\n"));

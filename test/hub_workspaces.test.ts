@@ -14,7 +14,7 @@ describe("Marcas page", () => {
   it("lists the default brand with its empty state and the create form", async () => {
     const out = await html(makeEnv());
     expect(out).toContain("Principal");
-    expect(out).toContain("Nenhuma conta conectada ainda. Conectar contas chega na próxima fase.");
+    expect(out).toContain('Nenhuma conta conectada ainda. <a href="/admin/hub/accounts">');
     expect(out).toContain('action="/admin/hub/workspaces"');
     expect(out).not.toMatch(new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`)); // no en or em dash in the UI
   });

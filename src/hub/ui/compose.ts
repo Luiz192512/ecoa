@@ -91,12 +91,13 @@ function zonedUtc(d,t){var a=d.split("-").map(Number),b=t.split(":").map(Number)
 
 export const glyph = (n: Network, small = false) => `<span class="gl${small ? " s" : ""}" style="background:${GLYPH[n][1]}" aria-hidden="true">${GLYPH[n][0]}</span>`;
 export const pill = (label: string, cls: string) => `<span class="pill st-${cls}">${label}</span>`;
+export const LIMITED_REASON = "A rede limita o que o Ecoa consegue ler desta conta. Os números podem chegar com atraso.";
 export const brandColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "#6b6b6b");
 export const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 // Tokens theme.ts doesn't have yet (DESIGN.md: --edge, --warn, --onpri), scoped to .hb with the same light / dark rules.
 export const HUB_CSS = `<style>
-.hb{--edge:#8a8a8a;--warn:#8a5a00;--onpri:#fff}
+.hb{--edge:#8a8a8a;--warn:#8a5a00;--onpri:#fff;line-height:20px}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hb{--edge:#6f6f6f;--warn:#f5b041;--onpri:#000}}
 :root[data-theme=dark] .hb{--edge:#6f6f6f;--warn:#f5b041;--onpri:#000}
 .hb .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -109,7 +110,10 @@ export const HUB_CSS = `<style>
 .hb .b:disabled{opacity:.5;cursor:not-allowed;filter:none}
 .hb .gl{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;color:#fff;font-size:10px;font-weight:700;letter-spacing:.02em;flex:none}
 .hb .gl.s{width:16px;height:16px;border-radius:4px;font-size:9px}
-.hb .pill{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.hb .pill{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;border:1px solid currentColor;background:none;margin:0;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.hb .chp{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.hb .chp.ok{color:var(--up)}.hb .chp.bad{color:var(--down)}.hb .chp.lim2{color:var(--warn)}
+.hb textarea[aria-invalid=true]{border-color:var(--down)}
 .hb .st-draft{color:var(--mut)}.hb .st-scheduled,.hb .st-queued{color:var(--pri)}.hb .st-publishing{color:var(--warn)}.hb .st-published{color:var(--up)}.hb .st-failed,.hb .st-partial{color:var(--down)}
 .hb .dot{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--edge)}
 .hb .msg{padding:12px 16px;border-radius:8px;border:1px solid currentColor;margin:0 0 16px;font-weight:600;background:var(--panel)}
@@ -139,6 +143,7 @@ const CSS = `<style>
 .cx .cnt{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;font-size:12px;line-height:16px;color:var(--mut)}
 .cx .cnt b{color:var(--ink);font-variant-numeric:tabular-nums}
 .cx .cnt .over,.cx .cnt .over b{color:var(--down)}
+.cx #cx-warn{color:var(--warn)}.cx #cx-warn:empty{display:none}
 .cx [role=tablist]{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 .cx [role=tab]{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left;width:auto;height:auto;min-height:44px;margin:0;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
 .cx [role=tab][aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
@@ -200,7 +205,7 @@ const tile = (key: string, name: string, meta: string, label: string) =>
 
 function accountBox(a: SocialAccount, on: boolean, shown: boolean): string {
   const k = esc(a.id);
-  return `<div class="acc" data-ws="${esc(a.workspaceId)}"${shown ? "" : " hidden"}><label class="ck"><input type="checkbox" value="${k}" data-net="${a.network}" data-name="${esc(a.name)}" aria-describedby="ea-${k}"${on ? " checked" : ""}>${glyph(a.network)}<span><b>${esc(a.name)}</b><span class="sub">${KIND[a.network]}${a.status === "reconnect" ? ", precisa reconectar" : ""}</span></span></label><ul class="err" id="ea-${k}"></ul></div>`;
+  return `<div class="acc" data-ws="${esc(a.workspaceId)}"${shown ? "" : " hidden"} data-st="${a.status}"><label class="ck"><input type="checkbox" value="${k}" data-net="${a.network}" data-name="${esc(a.name)}" aria-describedby="ea-${k}"${on ? " checked" : ""}>${glyph(a.network)}<span><b>${esc(a.name)}</b><span class="sub">${KIND[a.network]}${a.status === "reconnect" ? ", precisa reconectar" : ""}</span></span></label><ul class="err" id="ea-${k}"></ul></div>`;
 }
 
 function accountPanel(a: SocialAccount, v: PostView["variants"][number] | undefined, shared: string, waiting: Waiting[], bound: number[]): string {
@@ -234,7 +239,7 @@ export async function composePage(env: HubEnv, req: Request, who: Role): Promise
   const edit = who === "admin";
   const postId = q.get("post") ?? "";
   const post = /^[\w-]{1,64}$/.test(postId) ? await getPost(env.DB, postId) : null;
-  const actions = `<a class="b" href="/admin/hub/calendar">Ver calendário</a>`;
+  const actions = `<a class="b" href="/admin/hub">${icon("back", 18, 2)}Voltar ao Início</a>`;
   const wrap = (body: string) => page("Criar", `${HUB_CSS}${CSS}<div class="hb cx">${body}</div>`, who, env, { title: post ? "Editar post" : "Criar post", actions: `<div class="hb">${actions}</div>` });
   if (postId && !post) return wrap(`<p class="msg bad" role="alert">Esse post não existe mais.</p>`);
   if (post && post.status !== "draft" && post.status !== "scheduled")
@@ -296,6 +301,7 @@ export async function composePage(env: HubEnv, req: Request, who: Role): Promise
 <template id="cx-tile">${tile("", "", "", "")}</template></section></div>
 <div class="c2"><section class="card" aria-labelledby="h-when"><h2 id="h-when">Agendamento</h2>
 <div class="when"><div><label for="cx-date">Data</label><input id="cx-date" type="date" value="${esc(date)}" min="${today}"></div><div><label for="cx-time">Horário (Brasília)</label><input id="cx-time" type="time" value="${esc(at?.time ?? "")}"></div></div>
+<p class="cnt" id="cx-warn" role="status"></p>
 ${edit ? `<div class="acts"><button type="button" class="b" data-go="draft">Salvar rascunho</button><button type="button" class="b" data-go="now">Publicar agora</button><button type="button" class="b pri" data-go="schedule">Agendar</button></div>` : '<p class="sub" style="margin-top:12px">Você está vendo sem permissão para editar.</p>'}
 <p class="msg" id="cx-status" role="status" aria-live="polite"></p></section></div>
 <div class="c3"><section class="card" aria-labelledby="h-prev"><h2 id="h-prev">Prévia</h2><div id="cx-prev"></div><p class="sub">Prévia aproximada. Cada rede pode cortar o texto em outro ponto.</p></section></div>
@@ -312,13 +318,15 @@ var boxes=$$(".acc input[type=checkbox]");
 var nf=function(n){return n.toLocaleString("pt-BR")},len=function(s){return Array.from(s).length},tags=function(s){return (s.match(/#[\p{L}\p{N}_]+/gu)||[]).length};
 function say(t,bad){st.textContent=t;st.className="msg"+(t?(bad?" bad":" ok"):"")}
 function checked(){return boxes.filter(function(b){return b.checked})}
-function counter(el,s,net){var n=len(s),h=el.children;h[0].className=n>LIM[net]?"over":"";h[0].firstChild.textContent=nf(n);if(h[1]){var t=tags(s);h[1].className=t>30?"over":"";h[1].firstChild.textContent=nf(t)}return n>LIM[net]}
+function counter(el,s,net){var n=len(s),h=el.children;h[0].className=n>LIM[net]?"over":"";h[0].firstChild.textContent=nf(n);var ta=el.parentNode.querySelector("textarea");if(ta)ta.setAttribute("aria-invalid",n>LIM[net]);if(h[1]){var t=tags(s);h[1].className=t>30?"over":"";h[1].firstChild.textContent=nf(t)}return n>LIM[net]}
 function sel(tab){$$("[role=tab]").forEach(function(t){var on=t===tab;t.setAttribute("aria-selected",on);t.tabIndex=on?0:-1;id(t.getAttribute("aria-controls")).hidden=!on})}
 function refresh(){
   var on=checked(),seen={},summary=[];
   boxes.forEach(function(b){var t=id("t-"+b.value);t.hidden=!b.checked;if(!b.checked)id("p-"+b.value).hidden=true});
   var cur=$("[role=tab][aria-selected=true]:not([hidden])");if(!cur&&on.length)sel(id("t-"+on[0].value));
   id("cx-pick").hidden=!!on.length;
+  var off=on.filter(function(b){return b.closest(".acc").dataset.st==="reconnect"}).map(function(b){return b.dataset.name});
+  var w=off.length?"Desconectada: "+off.join(", ")+". Reconecte em Contas, senão a publicação falha nessa conta.":"",we=id("cx-warn");if(we.textContent!==w)we.textContent=w;
   on.forEach(function(b){var p=id("p-"+b.value),ta=$("textarea",p),net=b.dataset.net,over=counter(id("n-"+b.value),ta.value,net);
     id("bd-"+b.value).textContent=over?"Passou do limite":(id("ep-"+b.value).children.length?id("ep-"+b.value).children.length+" erro(s)":"");
     if(!seen[net]){seen[net]=1;summary.push(net)}});

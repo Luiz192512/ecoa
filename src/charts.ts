@@ -7,7 +7,9 @@ import { esc } from "./admin";
 export interface Series {
   name: string;
   color: string; // a CSS color or var(...)
-  values: number[];
+  values: (number | null)[]; // null = no data: a gap in the line
+  dashed?: boolean;
+  width?: number;
   fill?: boolean; // tint the area under the line
 }
 
@@ -29,7 +31,7 @@ const TICKS = 4;
 // `labels` = one per point (the tooltip's heading and the x axis). `empty` = what to say when every value is 0.
 export function lineChart(series: Series[], labels: string[], opts: { label: string; empty: string }): string {
   const n = labels.length;
-  const peak = Math.max(0, ...series.flatMap((s) => s.values));
+  const peak = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
   const step = niceStep(peak, TICKS);
   const top = step * TICKS;
   const x = (i: number) => (n > 1 ? (i / (n - 1)) * VW : VW / 2);
@@ -37,10 +39,21 @@ export function lineChart(series: Series[], labels: string[], opts: { label: str
   const grid = Array.from({ length: TICKS + 1 }, (_, i) => `<line class="gr" x1="0" x2="${VW}" y1="${r2((i / TICKS) * VH)}" y2="${r2((i / TICKS) * VH)}" vector-effect="non-scaling-stroke"/>`).join("");
   const paths = series
     .map((s) => {
-      const pts = s.values.map((v, i) => `${r2(x(i))},${r2(y(v))}`);
-      if (n === 1) pts.unshift(`0,${r2(y(s.values[0]))}`), pts.push(`${VW},${r2(y(s.values[0]))}`);
-      const line = `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-      return s.fill ? `<polygon points="0,${VH} ${pts.join(" ")} ${VW},${VH}" fill="${s.color}" opacity=".1"/>${line}` : line;
+      const runs: string[][] = [[]];
+      s.values.forEach((v, i) => {
+        if (v === null) runs.push([]);
+        else runs.at(-1)!.push(`${r2(x(i))},${r2(y(v))}`);
+      });
+      return runs
+        .filter((pts) => pts.length)
+        .map((pts) => {
+          const [from, to] = [pts[0].split(",")[0], pts.at(-1)!.split(",")[0]];
+          // A lone point: one day of data spans the plot; a day between gaps is a dot (round caps).
+          if (pts.length === 1) n === 1 ? (pts = [`0,${pts[0].split(",")[1]}`, `${VW},${pts[0].split(",")[1]}`]) : pts.push(pts[0]);
+          const line = `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="${s.width ?? (s.dashed ? 1.5 : 2)}"${s.dashed ? ' stroke-dasharray="5 4"' : ""} stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+          return s.fill ? `<polygon points="${from},${VH} ${pts.join(" ")} ${to},${VH}" fill="${s.color}" opacity=".1"/>${line}` : line;
+        })
+        .join("");
     })
     .join("");
   const yAxis = Array.from({ length: TICKS + 1 }, (_, i) => `<span>${short(top - i * step)}</span>`).join("");
@@ -66,7 +79,7 @@ export const CHART_JS = `<script>document.querySelectorAll(".lc").forEach(functi
 if(!n||c.querySelector(".lc-none"))return;
 function show(e){var r=p.getBoundingClientRect(),x=Math.min(Math.max(e.clientX-r.left,0),r.width),i=n>1?Math.round(x/r.width*(n-1)):0,px=n>1?i/(n-1)*r.width:r.width/2;
 g.hidden=t.hidden=false;g.style.left=px+"px";t.textContent="";var h=document.createElement("b");h.textContent=d.labels[i];t.appendChild(h);
-d.series.forEach(function(s){var row=document.createElement("span"),sw=document.createElement("i"),v=document.createElement("em");sw.style.background=s.color;v.textContent=s.values[i].toLocaleString("pt-BR");
+d.series.forEach(function(s){var row=document.createElement("span"),sw=document.createElement("i"),v=document.createElement("em");sw.style.background=s.color;v.textContent=s.values[i]===null?"sem dados":s.values[i].toLocaleString("pt-BR");
 row.appendChild(sw);row.appendChild(document.createTextNode(s.name));row.appendChild(v);t.appendChild(row)});
 var half=t.offsetWidth/2;t.style.left=Math.min(Math.max(px,half),r.width-half)+"px"}
 p.addEventListener("pointermove",show);p.addEventListener("pointerdown",show);p.addEventListener("pointerleave",function(){g.hidden=t.hidden=true})})</script>`;
