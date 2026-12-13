@@ -24,54 +24,54 @@ const CSS = `<style>
 .m-automations .wrap:has(.au){max-width:none;padding:0 48px 32px 32px}
 .au{display:flex;gap:32px;align-items:flex-start}
 .au-nav{flex:none;width:196px;padding-top:24px;display:flex;flex-direction:column}
-.au-nav a{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px;border-radius:6px;color:var(--ink);font-size:14px;line-height:20px;opacity:1}
+.au-nav a{display:flex;align-items:center;gap:8px;height:44px;padding:0 8px;border-radius:6px;color:var(--ink);font-size:14px;line-height:20px;opacity:1}
 .au-nav a svg{color:var(--mut)}
 .au-nav a:hover{background:var(--navhov);opacity:1}.au-nav a.on{background:var(--navon)}
 .au-main{flex:1;min-width:0;max-width:1070px;margin:0 auto;padding-top:32px}
 .au-h{display:flex;justify-content:space-between;min-height:42px;align-items:center;gap:12px;margin:0 0 24px}
-.au-h h2{font-size:24px;line-height:36px;font-weight:700;letter-spacing:-.01em}
+.au-h h2{font-size:18px;line-height:24px;font-weight:600}
+.au-note{margin:-12px 0 16px;color:var(--mut);font-size:13px}
 .au-h h2 a{color:var(--mut)}
-.mc-btn{display:inline-flex;align-items:center;gap:8px;height:36px;white-space:nowrap;background:var(--pri);color:#fff;border-radius:6px;padding:0 12px;font-weight:500;font-size:14px;border:0;margin:0;opacity:1;cursor:pointer}
+.mc-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap;background:var(--pri);color:var(--onpri);border-radius:8px;padding:0 16px;font-weight:600;font-size:14px;border:0;margin:0;opacity:1;cursor:pointer}
 .mc-btn:hover{background:color-mix(in srgb,var(--pri) 88%,#000);opacity:1}
 .au-f,.au-fds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 24px}
 .au-f>*{margin:0}
-.au-f input,.au-f select{height:36px;margin:0;padding:0 12px;border-radius:6px;background-color:var(--panel);border:1px solid var(--line);font-size:14px;color:var(--ink)}
+.au-f input,.au-f select{height:44px;margin:0;padding:0 12px;border-radius:8px;background-color:var(--panel);border:1px solid var(--edge);font-size:14px;color:var(--ink)}
 .au-f select{padding-right:30px;color:var(--mut)}
-.au-f .srch{margin:0}.au-f .srch input{padding-left:36px;font-size:14px;border-radius:6px;background:var(--panel);border:1px solid var(--line)}.au-f .srch svg{left:12px;top:10px}
+.au-f .srch{margin:0}.au-f .srch input{padding-left:36px;font-size:14px;border-radius:8px;background:var(--panel);border:1px solid var(--edge)}.au-f .srch svg{left:12px;top:14px}
 .au-fds{margin-bottom:16px}
-.au-fd{position:relative;display:flex;align-items:center;gap:8px;height:42px;border:1px dashed transparent;border-radius:10px;padding:0 4px 0 12px;background:var(--panel);box-shadow:0 4px 6px rgba(32,34,36,.03),0 1px 2px rgba(0,0,0,.06);color:var(--ink);opacity:1;min-width:0}
+.au-fd{position:relative;display:flex;align-items:center;gap:8px;height:46px;border:1px solid var(--line);border-radius:8px;padding:0 4px 0 12px;background:var(--panel);color:var(--ink);opacity:1;min-width:0}
 .au-fd>a{flex:1;color:var(--ink);display:flex;align-items:center;gap:10px;min-width:0;height:100%;opacity:1}.au-fd>a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .au-fd svg{color:var(--pri)}
 .au-fd small{color:var(--mut)}
-.au-fd.new{border-color:var(--pri);color:var(--pri);background:none;box-shadow:none;justify-content:flex-start;cursor:pointer;margin:0;font-size:14px;font-weight:500;padding:0 12px}
+.au-fd.new{border:1px dashed var(--pri);color:var(--pri);background:none;justify-content:flex-start;cursor:pointer;margin:0;font-size:14px;font-weight:500;padding:0 12px}
 .au-fd.new:hover{background:color-mix(in srgb,var(--pri) 6%,transparent)}
 .au-tr{display:flex;justify-content:flex-end;margin:0 0 40px}
-.au-tr a{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500}
+.au-tr a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:500}
 .au-cols,.au-row{display:grid;grid-template-columns:18px minmax(0,1fr) 36px 72px 56px 112px 32px;column-gap:24px;align-items:center}
+.au-cols a{display:inline-block;line-height:32px}
 .au-cols{font-size:12px;line-height:16px;color:var(--mut);padding:0 24px 12px}.au-cols a{color:var(--mut);opacity:1}.au-cols a:hover,.au-cols a.on{color:var(--ink)}.au-cols .r{text-align:right}
 .au-cols>:nth-child(2),.au-row>.nmc,.au-row>.trg{margin-left:-10px}
-.au-row{row-gap:16px;border-radius:10px;padding:24px;margin-bottom:16px;background:var(--panel);box-shadow:0 4px 8px rgba(32,34,36,.03),0 1px 3px rgba(0,0,0,.08)}
-:root[data-theme=dark] .au-row,:root[data-theme=dark] .au-fd:not(.new){box-shadow:none;border:1px solid var(--line)}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .au-row,:root:not([data-theme=light]) .au-fd:not(.new){box-shadow:none;border:1px solid var(--line)}}
+.au-row{row-gap:16px;border-radius:8px;padding:20px;margin-bottom:16px;background:var(--panel);border:1px solid var(--line)}
 .au-row input[type=checkbox],.au-cols input[type=checkbox]{width:18px;height:18px;margin:0;display:block;accent-color:var(--pri)}
 .au-row .nm{color:var(--ink);font-size:16px;line-height:20px;font-weight:600;opacity:1;display:flex;align-items:center;min-width:0}.au-row .nm span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .au-row .nm:hover span:last-child{color:var(--pri)}
-.au-row .trg{font-size:12px;line-height:20px;color:var(--mut);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.au-row .trg{font-size:12px;line-height:20px;color:var(--mut);min-width:0}
 .au-row .bc{grid-column:2/-1;margin-left:-10px;display:flex;align-items:center;gap:8px;font-size:12px;line-height:20px;color:var(--mut);min-width:0}
 .au-row .bc b{flex:none;font-weight:600;font-size:11px;letter-spacing:.02em;text-transform:uppercase;padding:0 8px;border-radius:999px;background:var(--soft);color:var(--mut)}
-.au-row .bc.running b{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}.au-row .bc.scheduled b{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pri)}
+.au-row .bc.running b{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--ink)}.au-row .bc.scheduled b{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pri)}
 .au-row .bc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mc-num{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}.au-row .mod{color:var(--mut);white-space:nowrap}
 .au-row .sub{font-size:12px;line-height:16px;color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
 .au-row .sw{display:grid;place-items:center}
-.st-b{display:inline-block;font-size:12px;line-height:16px;font-weight:500;padding:3px 7px;border-radius:4px;margin-right:8px;flex:none;border:1px solid transparent}
-.st-b.live{background:linear-gradient(90deg,#c90083,#e10038);color:#fff}.st-b.draft,.st-b.off{background:var(--canvas);color:var(--mut);border-color:var(--panel)}
+.st-b{display:inline-block;font-size:12px;line-height:18px;font-weight:600;padding:1px 8px;border-radius:999px;margin-right:8px;flex:none;border:1px solid currentColor}
+.st-b.live{color:var(--up)}.st-b.draft,.st-b.off{color:var(--mut)}
 .ig{display:inline-block;width:12px;height:12px;border-radius:4px;background:linear-gradient(45deg,#fdb641,#f5543b,#d62a8a,#7b3fe4);vertical-align:-2px;margin-right:6px}
 .au-row .trg .chip{padding:1px 6px;line-height:16px;font-weight:400;margin:0 2px;border-radius:40px;color:var(--mut);background:color-mix(in srgb,var(--pri) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--pri) 30%,var(--panel))}
-.au .switch{position:relative;display:inline-block;width:36px;height:20px;margin:0}.au .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
-.au .switch span{position:absolute;inset:0;border-radius:999px;background:var(--track);transition:.15s}.au .switch span:after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
-.au .switch span:before{display:none}.au .switch input:checked+span{background:var(--green)}.au .switch input:checked+span:after{left:18px}
-.au-m{position:relative}.au-m summary{list-style:none;cursor:pointer;padding:2px 6px;border-radius:6px;color:var(--mut);font-size:18px;line-height:20px;text-align:center}.au-m summary::-webkit-details-marker{display:none}
+.au .switch{position:relative;display:inline-block;width:40px;height:24px;margin:0}.au .switch input{position:absolute;opacity:0;left:-2px;top:-10px;width:44px;height:44px;margin:0;cursor:pointer;z-index:1}
+.au .switch span{position:absolute;inset:0;border-radius:999px;background:var(--prev);transition:.15s}.au .switch span:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
+.au .switch span:before{display:none}.au .switch input:checked+span{background:var(--pri)}.au .switch input:checked+span:after{left:18px}
+.au-m{position:relative}.au-m summary{list-style:none;cursor:pointer;display:grid;place-items:center;min-width:44px;min-height:44px;margin:-10px -6px;border-radius:8px;color:var(--mut);font-size:18px;line-height:20px;text-align:center}.au-m summary::-webkit-details-marker{display:none}
 .au-m summary:hover{background:var(--soft)}
 .au-m>div{position:absolute;right:0;top:32px;z-index:4;background:var(--elev);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:6px;min-width:200px}
 .au-m form{margin:0}.au-m button,.au-m select{display:block;width:100%;text-align:left;background:none;color:var(--ink);font-weight:500;padding:9px 12px;margin:0;border:0;border-radius:8px}
@@ -79,20 +79,20 @@ const CSS = `<style>
 .au-bulk{display:none;position:sticky;bottom:12px;z-index:3;align-items:center;gap:8px;background:var(--elev);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:10px 12px;margin-top:8px}
 .au:has(.au-row input[form=bulk]:checked) .au-bulk{display:flex}.au-bulk select{margin:0;width:auto;flex:1}.au-bulk button{margin:0}
 .au-empty{border:1px dashed var(--line);border-radius:10px;padding:28px;text-align:center;color:var(--mut)}
-.au-main>.card{border-radius:10px;margin-top:24px}
+.au-main>.card{margin-top:24px}
 dialog.au-new{border:0;border-radius:18px;padding:0;max-width:720px;width:calc(100% - 32px);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog.au-new::backdrop{background:rgba(0,0,0,.45)}
 .au-new .hd{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}.au-new .hd h2{font-size:18px}
-.au-new .hd button{margin:0;background:none;color:var(--mut);font-size:22px;padding:0 6px}
+.au-new .hd button{margin:0;min-width:44px;min-height:44px;background:none;color:var(--mut);font-size:22px;padding:0 6px}
 .au-tpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;padding:20px}
 .au-tpl form{margin:0}.au-tpl button{display:block;width:100%;height:100%;margin:0;text-align:left;background:var(--elev);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px;font-weight:600}
 .au-tpl button:hover{background:var(--hover);border-color:var(--mut)}.au-tpl small{display:block;color:var(--mut);font-weight:400;font-size:12px;line-height:16px;margin-top:6px}
-.au-tpl .em{font-size:22px;display:block;margin-bottom:8px}
+.au-tpl .em{display:block;margin-bottom:8px;color:var(--mut)}
 .basic .row{align-items:center;padding:16px 0}.basic .row b{font-weight:600}.basic .row p{margin:4px 0 0;color:var(--mut);font-size:13px}.basic .row form{margin:0}
-.live-pill{color:var(--green);font-size:13px;font-weight:600;white-space:nowrap;padding:7px 4px}
+.live-pill{color:var(--up);font-size:13px;font-weight:600;white-space:nowrap;padding:7px 4px}
 .off-pill{color:var(--mut);font-size:13px;font-weight:600;white-space:nowrap;padding:7px 4px}
 .bk{margin:0 0 4px}.bk a{font-weight:600;color:var(--mut)}.wrap:has(.bk) .ttl{display:none}
-.err{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.err{color:var(--down);background:color-mix(in srgb,var(--red) 10%,transparent);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 @media (max-width:1100px){
   .au-nav{width:172px}
   .au-f,.au-fds{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -260,10 +260,10 @@ const tg = (source: Trigger["source"], keyword: string, nodes: Node[], edges: [s
   edges: edges.map(([from, port, to]) => ({ from, port, to })),
 });
 
-export const TEMPLATES: Record<string, { name: string; emoji: string; desc: string; graph: () => Graph }> = {
+export const TEMPLATES: Record<string, { name: string; icon: string; desc: string; graph: () => Graph }> = {
   comment: {
     name: "Comentário → link na DM",
-    emoji: "💬",
+    icon: "comment",
     desc: "A pessoa comenta uma palavra-chave e recebe uma DM com um botão que envia o link.",
     graph: () =>
       tg(
@@ -279,7 +279,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
   },
   followers: {
     name: "Comentário → link para seguidores",
-    emoji: "🔒",
+    icon: "users",
     desc: "O link só vai para quem segue você; os demais são convidados a seguir antes.",
     graph: () =>
       tg(
@@ -296,7 +296,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
   },
   dm: {
     name: "DM → link + acompanhamento",
-    emoji: "✉️",
+    icon: "send",
     desc: "Uma DM com a palavra-chave recebe o link e, uma hora depois, um lembrete se a pessoa sumir.",
     graph: () =>
       tg(
@@ -312,7 +312,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
   },
   story: {
     name: "Resposta a story → etiqueta e passa para a IA",
-    emoji: "📸",
+    icon: "instagram",
     desc: "Agradeça quem responde ao seu story, pergunte o que procura, etiquete e deixe a IA assumir.",
     graph: () =>
       tg(
@@ -328,7 +328,7 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
   },
   welcome: {
     name: "Mensagem de boas-vindas",
-    emoji: "👋",
+    icon: "hand",
     desc: "Primeira DM e nenhuma palavra-chave bateu: cumprimente, separe com respostas rápidas e passe para a IA.",
     graph: () =>
       tg(
@@ -345,13 +345,13 @@ export const TEMPLATES: Record<string, { name: string; emoji: string; desc: stri
   },
   mention: {
     name: "Resposta a menção em story",
-    emoji: "🙌",
+    icon: "megaphone",
     desc: "Agradeça quem menciona você no story.",
     graph: () => tg("mention", "*", [msg("m1", 380, 0, [{ text: "valeu pela menção 🙏 significa muito" }])], [["trigger", "next", "m1"]]),
   },
   blank: {
     name: "Automação sem título",
-    emoji: "✨",
+    icon: "sparkles",
     desc: "Comece do zero em um quadro vazio.",
     graph: () => tg("dm", "", [msg("m1", 380, 0, [{ text: "" }])], [["trigger", "next", "m1"]]),
   },
@@ -394,12 +394,15 @@ export async function automationsBody(env: Env, req: Request, who: Role, label: 
   return `${CSS}<div class="au">${tabs}<div class="au-main">${body}${after}</div></div>${who === "admin" ? newDialog(u.get("folder")) : ""}`;
 }
 
+// The title bar's action (admin.ts); it opens newDialog's <dialog>.
+export const newButton = () => `<button class="mc-btn" type="button" onclick="document.getElementById('au-new').showModal()">${icon("plus", 18, 1.8)}Nova automação</button>`;
+
 function newDialog(folder: string | null): string {
   const cards = Object.entries(TEMPLATES)
     .filter(([k]) => k !== "mention")
     .map(
       ([k, t]) => `<form method="post" action="/admin/automations/new"><input type="hidden" name="template" value="${k}">${folder ? `<input type="hidden" name="folder" value="${esc(folder)}">` : ""}
-<button><span class="em">${t.emoji}</span>${k === "blank" ? "Começar do zero" : esc(t.name)}<small>${esc(t.desc)}</small></button></form>`,
+<button><span class="em">${icon(t.icon, 22, 1.7)}</span>${k === "blank" ? "Começar do zero" : esc(t.name)}<small>${esc(t.desc)}</small></button></form>`,
     )
     .join("");
   return `<dialog class="au-new" id="au-new"><div class="hd"><h2>Nova automação</h2><form method="dialog"><button aria-label="Fechar">×</button></form></div><div class="au-tpl">${cards}</div></dialog>`;
@@ -456,7 +459,7 @@ async function listTab(env: Env, u: URLSearchParams, who: Role, label: Map<strin
       const sw =
         statusOf(t) === "draft"
           ? ""
-          : `<form method="post" action="/admin/automations/${t.id}/toggle" class="switch" title="${t.enabled ? "No ar: toque para desligar" : "Desligada: toque para ligar"}"><input type="checkbox"${t.enabled ? " checked" : ""}${admin ? ' onchange="this.form.submit()"' : " disabled"} aria-label="Ligar ou desligar"><span></span></form>`;
+          : `<form method="post" action="/admin/automations/${t.id}/toggle" class="switch" title="${t.enabled ? "No ar: toque para desligar" : "Desligada: toque para ligar"}"><input type="checkbox" role="switch"${t.enabled ? " checked" : ""}${admin ? ' onchange="this.form.submit()"' : " disabled"} aria-label="Ligar ${esc(name)}"><span></span></form>`;
       const menu = admin
         ? `<details class="au-m"><summary aria-label="Mais">⋯</summary><div>
 <button type="button" onclick="auRename(${t.id}, this.dataset.n)" data-n="${esc(name)}">Renomear</button>
@@ -501,7 +504,8 @@ ${triggersOf(t)
     return `<a class="${[cls, on ? "on" : ""].filter(Boolean).join(" ")}" href="${qs(base, { sort: k, order: next })}">${l}${on ? (order === "desc" ? " ↓" : " ↑") : " ↕"}</a>`;
   };
   const title = folder ? `<a href="/admin/automations">Minhas automações</a> › ${esc(folder)}` : q ? "Resultados da busca" : "Minhas automações";
-  return `<div class="au-h"><h2>${title}</h2>${admin ? `<button class="mc-btn" type="button" onclick="document.getElementById('au-new').showModal()">${icon("plus", 18, 1.8)}Nova automação</button>` : ""}</div>
+  return `<div class="au-h"><h2>${title}</h2></div>
+<p class="au-note">As automações rodam só na conta de DM do Instagram. Só uma automação pode esperar o próximo post por vez.</p>
 <form class="au-f" method="get" action="/admin/automations">${folder ? `<input type="hidden" name="folder" value="${esc(folder)}">` : ""}<input type="hidden" name="sort" value="${sort}"><input type="hidden" name="order" value="${order}">
 <div class="srch">${icon("search", 16)}<input type="search" name="q" value="${esc(q)}" placeholder="Buscar em todas" aria-label="Buscar em todas as automações"></div>
 <select name="trigger" onchange="this.form.submit()" aria-label="Gatilho"><option value="">Qualquer gatilho</option>${SOURCES.map((s) => `<option value="${s.value}"${s.value === source ? " selected" : ""}>${s.label}</option>`).join("")}</select>

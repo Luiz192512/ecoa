@@ -75,7 +75,7 @@ export const aiState = (aiOn: boolean, status: string) =>
 export const STAGE_NAME: Record<string, string> = { opener: "Abertura", lead: "Lead", qualify: "Qualificação", pitch: "Oferta", link_sent: "Link enviado", joined: "Entrou", closed: "Encerrado" };
 const STATUS_NAME: Record<string, string> = { active: "Ativa", paused: "Pausada", flagged: "Sinalizada", done: "Concluída" };
 const stageName = (s: string) => esc(STAGE_NAME[s] ?? s);
-const stageTag = (s: string) => `<span class="stg" style="color:${STAGE_COLOR[s] ?? "#8e8e8e"}">${stageName(s)}</span>`;
+const stageTag = (s: string) => `<span class="stg">${stageName(s)}</span>`;
 
 // ---------- AI ----------
 
@@ -307,7 +307,7 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
     if (k) p.set(k, v);
     return `/admin/inbox${p.toString() ? `?${p}` : ""}`;
   };
-  const tab = (text: string, k: "status" | "", v: string, on: boolean) => `<a class="${on ? "on" : ""}" href="${esc(chipHref(k, v))}">${text}</a>`;
+  const tab = (text: string, k: "status" | "", v: string, on: boolean) => `<a class="${on ? "on" : ""}" href="${esc(chipHref(k, v))}"${on ? ' aria-current="true"' : ""}>${text}</a>`;
   const tabs = [
     tab("Todas", "", "", !status),
     tab("Ativas", "status", "active", status === "active"),
@@ -341,13 +341,14 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
       }</span>
         <div class="grow"><div class="top1"><b>${group ? groupName(group) : nameOf(l)}</b>${group ? "" : stageTag(l.stage)}</div>
         <div class="prev"><span class="ai ${aiCls}">${ai}</span><span class="txt">${last}</span>${l.last_at ? `<span class="when">${ago(now - l.last_at)}</span>` : ""}</div></div>${
-          waiting ? '<i class="ud" title="Aguardando resposta"></i>' : ""
+          waiting ? '<i class="ud" title="Aguardando resposta"><span class="sr">Aguardando resposta</span></i>' : ""
         }</a>`;
     })
     .join("");
 
-  const list = `<section class="pane ib-list"><div class="lh"><h1>Caixa de entrada</h1>
-    <nav class="tabs">${tabs}</nav>
+  const list = `<section class="pane ib-list" aria-label="Conversas"><div class="lh"><h1>Caixa de entrada</h1>
+    <p class="lh-n">As DMs funcionam em uma conta do Instagram. As outras contas só publicam.</p>
+    <nav class="tabs" aria-label="Filtro">${tabs}</nav>
     <form method="get" class="srch">${icon("search")}
     <input name="q" value="${esc(search)}" placeholder="Buscar @usuário" aria-label="Buscar">${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
       stage ? `<input type="hidden" name="stage" value="${esc(stage)}">` : ""
@@ -457,7 +458,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     })
     .join("");
   const tagChips = tags
-    .map((t) => `<span class="chip">${esc(t.tag)}<button formaction="/admin/inbox/${id}/untag" name="tag" value="${esc(t.tag)}" title="Remover">×</button></span>`)
+    .map((t) => `<span class="chip">${esc(t.tag)}<button formaction="/admin/inbox/${id}/untag" name="tag" value="${esc(t.tag)}" title="Remover" aria-label="Remover etiqueta ${esc(t.tag)}">×</button></span>`)
     .join("");
 
   const aiToggle = group
@@ -487,7 +488,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     <small>${group ? `Grupo · ${group.length + 1} pessoas` : lead.username ? `@${esc(lead.username)}` : esc(lead.subscriber_id)}${lead.test ? " · teste" : ""}</small></div></a>
     ${aiToggle}
     <button type="button" class="ibtn" onclick="info()" title="Detalhes" aria-label="Detalhes">${icon("info", 24, 1.8)}</button></div>
-  ${msg ? `<div class="err">${esc(msg)}</div>` : ""}
+  ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}
   <div class="msgs">${msgs || '<div class="placeholder">Nenhuma mensagem ainda.</div>'}${typing ? '<div class="m bot typing" title="A IA está escrevendo"><i></i><i></i><i></i></div>' : ""}</div>
   ${compose}
 </section>`;
@@ -495,7 +496,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
   const kv = (k: string, v: string, cls = "") => `<div class="kv${cls}"><span>${k}</span><span>${v}</span></div>`;
   const tagsSec = `<div class="sd"><h4>Etiquetas</h4><div class="chips"><form method="post">${keep}${tagChips}</form>
     <form method="post" action="/admin/inbox/${id}/tag">${keep}<span class="addtag">${icon("plus", 12)}<input name="tag" placeholder="Nova etiqueta" aria-label="Adicionar etiqueta"></span></form></div></div>`;
-  const sideHead = `<aside class="pane ib-side"><div class="sd-h">Detalhes<button type="button" class="ibtn" onclick="info()" aria-label="Fechar detalhes">${icon("close", 22, 1.8)}</button></div>`;
+  const sideHead = `<aside class="pane ib-side" aria-label="Detalhes do contato"><div class="sd-h">Detalhes<button type="button" class="ibtn" onclick="info()" aria-label="Fechar detalhes">${icon("close", 22, 1.8)}</button></div>`;
   // A member with a thread of their own links to it; anyone else to their Instagram.
   const memberRow = (m: Member) =>
     `<a class="mem" href="${ownThread.has(m.id) ? `/admin/inbox/${esc(m.id)}` : `https://instagram.com/${esc(m.username ?? "")}`}"${ownThread.has(m.id) ? "" : ' target="_blank" rel="noopener"'}>${avatar(
