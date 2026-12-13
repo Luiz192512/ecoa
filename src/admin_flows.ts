@@ -12,22 +12,23 @@ import { NEXT_POST, type Trigger } from "./comments";
 import * as db from "./db";
 import { EDITOR_CSS, EDITOR_JS } from "./flow_editor";
 import { saveIceBreakers, saveMenu, testCode } from "./flows";
+import { mediaInfo, signedUrl } from "./hub/media";
+import type { HubEnv } from "./hub/types";
+import { fmtWhen, localParts } from "./hub/ui/compose";
 import { dmKeywordOwner, dmWords, editorGraph, graphStats, loadGraph, publish, sanitize, STAGES, triggerCfg, triggersOf, validate, type Graph, type Node } from "./graph";
 import { fetchAccount, recentMedia, recentStories, type Media, type Story } from "./meta";
 import type { Env } from "./setter";
 import { icon } from "./theme";
 
 const CSS = `<style>
-/* The Automation page: a 196px sub-nav on the left, then a 1070px column: heading + New
-   Automation, a 4-column row of search and filters, folders on the same 4 columns, Trash on the right, then a card per
-   automation on one grid (name | switch | runs | CTR | modified | menu) with its trigger on a second line. */
+/* The Automation page: the two tabs, heading, counts strip, a row of search and filters, folders, Trash and the sort
+   links, then one table row per automation. Below 1100px each row stacks into a card. */
 .m-automations .wrap:has(.au){max-width:none;padding:0 48px 32px 32px}
-.au{display:flex;gap:32px;align-items:flex-start}
-.au-nav{flex:none;width:196px;padding-top:24px;display:flex;flex-direction:column}
-.au-nav a{display:flex;align-items:center;gap:8px;height:44px;padding:0 8px;border-radius:6px;color:var(--ink);font-size:14px;line-height:20px;opacity:1}
+.au-nav{display:flex;gap:6px;padding-top:12px}
+.au-nav a{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border-radius:6px;color:var(--ink);font-size:14px;line-height:20px;opacity:1}
 .au-nav a svg{color:var(--mut)}
 .au-nav a:hover{background:var(--navhov);opacity:1}.au-nav a.on{background:var(--navon)}
-.au-main{flex:1;min-width:0;max-width:1070px;margin:0 auto;padding-top:32px}
+.au-main{max-width:1200px;margin:0 auto;padding-top:20px}
 .au-h{display:flex;justify-content:space-between;min-height:42px;align-items:center;gap:12px;margin:0 0 24px}
 .au-h h2{font-size:18px;line-height:24px;font-weight:600}
 .au-note{margin:-12px 0 16px;color:var(--mut);font-size:13px}
@@ -48,26 +49,30 @@ const CSS = `<style>
 .au-fd.new:hover{background:color-mix(in srgb,var(--pri) 6%,transparent)}
 .au-tr{display:flex;justify-content:flex-end;margin:0 0 40px}
 .au-tr a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:500}
-.au-cols,.au-row{display:grid;grid-template-columns:18px minmax(0,1fr) 36px 72px 56px 112px 32px;column-gap:24px;align-items:center}
-.au-cols a{display:inline-block;line-height:32px}
-.au-cols{font-size:12px;line-height:16px;color:var(--mut);padding:0 24px 12px}.au-cols a{color:var(--mut);opacity:1}.au-cols a:hover,.au-cols a.on{color:var(--ink)}.au-cols .r{text-align:right}
-.au-cols>:nth-child(2),.au-row>.nmc,.au-row>.trg{margin-left:-10px}
-.au-row{row-gap:16px;border-radius:8px;padding:20px;margin-bottom:16px;background:var(--panel);border:1px solid var(--line)}
-.au-row input[type=checkbox],.au-cols input[type=checkbox]{width:18px;height:18px;margin:0;display:block;accent-color:var(--pri)}
-.au-row .nm{color:var(--ink);font-size:16px;line-height:20px;font-weight:600;opacity:1;display:flex;align-items:center;min-width:0}.au-row .nm span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.au-row .nm:hover span:last-child{color:var(--pri)}
-.au-row .trg{font-size:12px;line-height:20px;color:var(--mut);min-width:0}
-.au-row .bc{grid-column:2/-1;margin-left:-10px;display:flex;align-items:center;gap:8px;font-size:12px;line-height:20px;color:var(--mut);min-width:0}
-.au-row .bc b{flex:none;font-weight:600;font-size:11px;letter-spacing:.02em;text-transform:uppercase;padding:0 8px;border-radius:999px;background:var(--soft);color:var(--mut)}
-.au-row .bc.running b{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--ink)}.au-row .bc.scheduled b{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pri)}
-.au-row .bc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mc-num{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}.au-row .mod{color:var(--mut);white-space:nowrap}
-.au-row .sub{font-size:12px;line-height:16px;color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
-.au-row .sw{display:grid;place-items:center}
-.st-b{display:inline-block;font-size:12px;line-height:18px;font-weight:600;padding:1px 8px;border-radius:999px;margin-right:8px;flex:none;border:1px solid currentColor}
-.st-b.live{color:var(--up)}.st-b.draft,.st-b.off{color:var(--mut)}
+.au-strip{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 16px;color:var(--mut)}.au-strip b{color:var(--ink);font-variant-numeric:tabular-nums}
+.au-sort{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:12px;color:var(--mut);margin:0 0 8px}.au-sort a{display:inline-flex;align-items:center;min-height:44px;color:var(--mut);opacity:1}.au-sort a:hover,.au-sort a.on{color:var(--ink)}
+.au-t{width:100%;border-collapse:collapse;font-size:13px;line-height:18px;background:var(--panel);border:1px solid var(--line)}
+.au-t th,.au-t td{text-align:left;padding:12px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.au-t thead th{border-top:0;font-size:12px;font-weight:600;color:var(--mut)}
+.au-t tr>:first-child{padding-left:12px}.au-t .r{text-align:right;font-variant-numeric:tabular-nums}
+.au-t input[type=checkbox]:not([role]){width:18px;height:18px;margin:0;display:block;accent-color:var(--pri)}
+.au-t .nm{display:block;color:var(--ink);font-size:14px;font-weight:600;opacity:1}.au-t .nm:hover{color:var(--pri)}
+.au-t .trg,.au-t .sm{display:block;font-size:12px;line-height:18px;color:var(--mut)}
+.au-t .bc{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--mut);margin-top:4px}
+.au-t .bc b{font-weight:600;font-size:11px;text-transform:uppercase;padding:0 8px;border-radius:999px;background:var(--soft)}
+.au-t .bc.running b{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--ink)}.au-t .bc.scheduled b{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pri)}
+.au-post{display:flex;align-items:center;gap:10px;min-width:0;max-width:260px}
+.au-post>span:last-child{min-width:0}.au-post .pt{display:block;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.au-th{flex:none;width:36px;height:45px;border-radius:6px;background:var(--soft);display:grid;place-items:center;color:var(--mut);overflow:hidden}
+.au-th img{width:100%;height:100%;object-fit:cover}.au-th.wait{background:none;border:1px dashed var(--edge)}
+.au-t .act{white-space:nowrap;text-align:right}.au-t .act>*{display:inline-block;vertical-align:middle}
+.au-t .ed{display:inline-flex;align-items:center;min-height:44px;font-weight:600;margin-right:4px}
+.au-t .act .au-m>div{text-align:left}
+.st-b{display:inline-block;font-size:12px;line-height:18px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor}
+.st-b svg{vertical-align:-2px;margin-right:4px}
+.st-b.live{color:var(--up)}.st-b.draft,.st-b.off{color:var(--mut)}.st-b.soon{color:var(--pri)}.st-b.wait{color:var(--amber)}
 .ig{display:inline-block;width:12px;height:12px;border-radius:4px;background:linear-gradient(45deg,#fdb641,#f5543b,#d62a8a,#7b3fe4);vertical-align:-2px;margin-right:6px}
-.au-row .trg .chip{padding:1px 6px;line-height:16px;font-weight:400;margin:0 2px;border-radius:40px;color:var(--mut);background:color-mix(in srgb,var(--pri) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--pri) 30%,var(--panel))}
+.au-t .trg .chip{padding:1px 6px;line-height:16px;font-weight:400;margin:0 2px;border-radius:40px;color:var(--mut);background:color-mix(in srgb,var(--pri) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--pri) 30%,var(--panel))}
 .au .switch{position:relative;display:inline-block;width:40px;height:24px;margin:0}.au .switch input{position:absolute;opacity:0;left:-2px;top:-10px;width:44px;height:44px;margin:0;cursor:pointer;z-index:1}
 .au .switch span{position:absolute;inset:0;border-radius:999px;background:var(--prev);transition:.15s}.au .switch span:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
 .au .switch span:before{display:none}.au .switch input:checked+span{background:var(--pri)}.au .switch input:checked+span:after{left:18px}
@@ -77,7 +82,7 @@ const CSS = `<style>
 .au-m form{margin:0}.au-m button,.au-m select{display:block;width:100%;text-align:left;background:none;color:var(--ink);font-weight:500;padding:9px 12px;margin:0;border:0;border-radius:8px}
 .au-m button:hover{background:var(--hover)}.au-m button.dz{color:var(--red)}.au-m select{background-color:var(--soft);margin:4px 0}
 .au-bulk{display:none;position:sticky;bottom:12px;z-index:3;align-items:center;gap:8px;background:var(--elev);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:10px 12px;margin-top:8px}
-.au:has(.au-row input[form=bulk]:checked) .au-bulk{display:flex}.au-bulk select{margin:0;width:auto;flex:1}.au-bulk button{margin:0}
+.au:has(.au-t input[form=bulk]:checked) .au-bulk{display:flex}.au-bulk select{margin:0;width:auto;flex:1}.au-bulk button{margin:0}
 .au-empty{border:1px dashed var(--line);border-radius:10px;padding:28px;text-align:center;color:var(--mut)}
 .au-main>.card{margin-top:24px}
 dialog.au-new{border:0;border-radius:18px;padding:0;max-width:720px;width:calc(100% - 32px);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -93,24 +98,23 @@ dialog.au-new::backdrop{background:rgba(0,0,0,.45)}
 .off-pill{color:var(--mut);font-size:13px;font-weight:600;white-space:nowrap;padding:7px 4px}
 .bk{margin:0 0 4px}.bk a{font-weight:600;color:var(--mut)}.wrap:has(.bk) .ttl{display:none}
 .err{color:var(--down);background:color-mix(in srgb,var(--red) 10%,transparent);border-radius:10px;padding:10px 12px;margin-bottom:12px}
-@media (max-width:1100px){
-  .au-nav{width:172px}
+@media (max-width:1099px){
   .au-f,.au-fds{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .au-t,.au-t tbody,.au-t td{display:block}.au-t{border:0;background:none}.au-t thead{display:none}
+  .au-t tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;margin-bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .au-t td,.au-t tr>:first-child{border:0;padding:0;text-align:left}
+  .au-t .cb,.au-t .sw{align-self:flex-start}.au-t .nmc{flex:1 1 0;min-width:0}
+  .au-t .pc,.au-t .sc,.au-t .dms,.au-t .clk,.au-t .act{order:1}
+  .au-t .pc,.au-t .act{flex:0 0 100%}.au-t .sc{margin-right:auto}.au-t .act{text-align:right}
+  .au-t td[data-l]:before{content:attr(data-l) ": ";color:var(--mut)}
+  .au-post{max-width:none}
 }
 @media (max-width:767px){
   .m-automations .wrap:has(.au){padding:0 16px 32px}
-  .au{flex-direction:column;gap:0;align-items:stretch}
-  .au-nav{width:auto;flex-direction:row;gap:6px;padding-top:12px}
   .au-main{padding-top:16px;max-width:none}
   .au-h{margin-bottom:16px}.au-h h2{font-size:20px;line-height:28px}
   .au-f .srch{grid-column:1/-1}
-  .au-tr{margin-bottom:20px}
-  .au-cols{display:none}
-  .au-row{grid-template-columns:minmax(0,1fr) auto auto;column-gap:12px;row-gap:10px;padding:16px;margin-bottom:12px}
-  .au-row>.cb,.au-row>.sp,.au-row>.ctr,.au-row>.mod,.au-row>.sub{display:none}
-  .au-row>.nmc,.au-row>.trg{margin-left:0}
-  .au-row>.trg{white-space:normal}
-  .au-row>.sw{grid-column:2/-1;justify-self:end}
+  .au-tr{margin-bottom:12px}
 }
 </style>`;
 
@@ -131,12 +135,13 @@ const chips = (kw: string) =>
     .map((k) => `<span class="chip">${esc(k === "*" ? "qualquer coisa" : k)}</span>`)
     .join(" ");
 
-export function triggerLine(t: Pick<Trigger, "source" | "keyword" | "media_id">, label: Map<string, string>): string {
+// `label` null = leave the post out of the line (the list has its own column for it).
+export function triggerLine(t: Pick<Trigger, "source" | "keyword" | "media_id">, label: Map<string, string> | null): string {
   const anyText = t.keyword.split(",").some((k) => k.trim() === "*") || !t.keyword.trim();
   switch (t.source) {
     case "comment": {
       const where =
-        t.media_id === NEXT_POST ? "no próximo post ou reel" : t.media_id ? `num post ou reel específico <small>(${esc(label.get(t.media_id) ?? t.media_id)})</small>` : "em qualquer post ou reel";
+        t.media_id === NEXT_POST ? "no próximo post ou reel" : t.media_id ? `num post ou reel específico${label ? ` <small>(${esc(label.get(t.media_id) ?? t.media_id)})</small>` : ""}` : "em qualquer post ou reel";
       return `A pessoa comenta ${where}${anyText ? "" : ` e o comentário contém ${chips(t.keyword)}`}`;
     }
     case "dm":
@@ -170,7 +175,7 @@ function broadcastLine(b: Broadcast | undefined, sent: number, now: number): str
     // The cap note's "(N more inside the window right now)" was true when it stopped; the live count is above.
     b.note ? esc(b.note.replace(/\s*\([^)]*(right now|agora)\)$/, "")) : "",
   ].filter(Boolean);
-  return `<span class="sp"></span><div class="bc ${state}"><b>${label}</b><span>${parts.join(" · ")}</span></div>`;
+  return `<div class="bc ${state}"><b>${label}</b><span>${parts.join(" · ")}</span></div>`;
 }
 
 function ago(ms: number | null, now: number): string {
@@ -226,6 +231,90 @@ async function automationStats(env: Env): Promise<Map<number, Stats>> {
   for (const r of vruns) slot(r.trigger_id, r.via).runs = r.n;
   for (const r of vclicks) slot(r.trigger_id, r.via).clicks = r.n;
   return out;
+}
+
+// The last 7 days per automation: DMs sent, and how many of the people who got one tapped something in it.
+async function weekStats(env: Env, since: number): Promise<Map<number, { dms: number; people: number; tapped: number }>> {
+  const { results } = await env.DB.prepare(
+    `SELECT s.trigger_id, COUNT(*) AS dms, COUNT(DISTINCT s.subscriber_id) AS people,
+       COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM flow_taps x WHERE x.send_id = s.id) THEN s.subscriber_id END) AS tapped
+     FROM flow_sends s WHERE s.status = 'sent' AND s.trigger_id > 0 AND s.created_at >= ?1 GROUP BY s.trigger_id`,
+  )
+    .bind(since)
+    .all<{ trigger_id: number; dms: number; people: number; tapped: number }>();
+  return new Map(results.map((r) => [r.trigger_id, r]));
+}
+
+interface HubPost {
+  caption: string;
+  media_keys: string;
+  at: number | null;
+}
+
+// What the "Post vinculado" column needs: the composer's scheduled posts that start an automation, and every specific
+// post's caption and picture, from Instagram's recent posts (already fetched for this page) or else our own hub posts.
+// No Instagram call of its own.
+async function linkedPosts(env: Env, list: Trigger[], media: Media[], origin: string, now: number) {
+  const { results: sched } = await env.DB.prepare(
+    `SELECT pa.trigger_id, v.caption, v.media_keys, p.scheduled_at AS at FROM hub_post_automations pa
+     JOIN hub_variants v ON v.id = pa.variant_id JOIN hub_posts p ON p.id = v.post_id JOIN hub_accounts a ON a.id = v.account_id
+     WHERE a.network = 'instagram' AND a.dm_engine = 1 AND v.status IN ('scheduled', 'queued', 'publishing') ORDER BY p.scheduled_at`,
+  ).all<HubPost & { trigger_id: number }>();
+  const soon = new Map<number, HubPost>();
+  for (const r of sched) if (!soon.has(r.trigger_id)) soon.set(r.trigger_id, r);
+  const ig = new Map(media.map((m) => [m.id, m]));
+  const missing = list.flatMap((t) => (t.source === "comment" && t.media_id && t.media_id !== NEXT_POST && !ig.has(t.media_id) ? [t.media_id] : []));
+  const { results: out } = await env.DB.prepare(
+    `SELECT external_id, caption, media_keys, published_at AS at FROM hub_variants WHERE status = 'published' AND external_id IN (SELECT value FROM json_each(?1))`,
+  )
+    .bind(JSON.stringify(missing))
+    .all<HubPost & { external_id: string }>();
+  const published = new Map(out.map((r) => [r.external_id, r]));
+  // Our own uploads have no thumbnail, so only a picture can be shown (a signed link, as the networks get).
+  const firstKey = (p: HubPost) => (JSON.parse(p.media_keys) as string[])[0];
+  const infos = new Map((await mediaInfo(env.DB, [...soon.values(), ...out].map(firstKey).filter(Boolean))).map((i) => [i.key, i]));
+  const thumbs = new Map<HubPost, string>();
+  for (const p of [...soon.values(), ...out]) {
+    const info = infos.get(firstKey(p));
+    if (!info?.mime.startsWith("image/")) continue;
+    const link = await signedUrl(env as unknown as HubEnv, origin, info, now).catch(() => null);
+    if (link) thumbs.set(p, link.url);
+  }
+
+  const thumb = (src: string | null | undefined, cls = "") =>
+    `<span class="au-th${cls}" aria-hidden="true">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : cls ? icon("hourglass", 16, 2) : ""}</span>`;
+  const cell = (pic: string, title: string, sub: string) => `<span class="au-post">${pic}<span><span class="pt">${esc(title)}</span><span class="sm">${esc(sub)}</span></span></span>`;
+  const title = (caption: string | undefined) => (caption ?? "").trim().split("\n")[0].slice(0, 80) || "(sem legenda)";
+  const scheduled = (at: number | null) => {
+    if (!at) return "Publicando agora";
+    const d = localParts(at);
+    return `Agendado, ${d.date === localParts(now).date ? `hoje às ${d.time}` : fmtWhen(at)}`;
+  };
+  const note = (text: string) => `<span class="sm">${text}</span>`;
+
+  return {
+    soon,
+    cell(t: Trigger): string {
+      if (t.source === "story") return note(t.media_id ? "Um story específico" : "Vale para qualquer story");
+      if (t.source === "none") return note("Sem post");
+      if (t.source !== "comment") return note("Vale para todas as conversas");
+      if (!t.media_id) return note("Vale para qualquer post ou reel");
+      if (t.media_id === NEXT_POST) {
+        const p = soon.get(t.id);
+        if (p) return cell(thumb(thumbs.get(p)), title(p.caption), scheduled(p.at));
+        return cell(thumb(null, " wait"), "Esperando o próximo post", t.enabled ? "Liga no primeiro post que sair no Instagram" : "Vale para o próximo post quando ligar");
+      }
+      const m = ig.get(t.media_id);
+      if (m) {
+        const when = Date.parse(m.timestamp ?? "");
+        const src = m.thumbnail_url ?? (m.media_type === "VIDEO" ? null : m.media_url);
+        return cell(thumb(src), title(m.caption), when ? `Publicado, ${fmtWhen(when)}` : "Publicado");
+      }
+      const p = published.get(t.media_id);
+      if (p) return cell(thumb(thumbs.get(p)), title(p.caption), p.at ? `Publicado, ${fmtWhen(p.at)}` : "Publicado");
+      return cell(thumb(null), "Post específico", t.media_id);
+    },
+  };
 }
 
 async function folders(env: Env): Promise<string[]> {
@@ -381,7 +470,7 @@ async function create(env: Env, template: string, folder: string | null, now: nu
 // ---------- the page ----------
 
 // `after` = whatever the page adds under the list (admin.ts's Recent comments), inside the same column.
-export async function automationsBody(env: Env, req: Request, who: Role, label: Map<string, string>, now = Date.now(), after = ""): Promise<string> {
+export async function automationsBody(env: Env, req: Request, who: Role, label: Map<string, string>, now = Date.now(), after = "", media: Media[] = []): Promise<string> {
   const u = new URL(req.url).searchParams;
   const tab = u.get("tab") === "basic" ? "basic" : u.get("tab") === "trash" ? "trash" : "all";
   const tabs = `<nav class="au-nav" aria-label="Automações">${[
@@ -390,7 +479,7 @@ export async function automationsBody(env: Env, req: Request, who: Role, label: 
   ]
     .map(([k, l, ic]) => `<a href="/admin/automations${k === "all" ? "" : `?tab=${k}`}"${k === tab || (k === "all" && tab === "trash") ? ' class="on"' : ""}>${icon(ic, 16, 1.8)}${l}</a>`)
     .join("")}</nav>`;
-  const body = tab === "basic" ? await basicTab(env, who) : tab === "trash" ? await trashTab(env, who, label, now) : await listTab(env, u, who, label, now);
+  const body = tab === "basic" ? await basicTab(env, who) : tab === "trash" ? await trashTab(env, who, label, now) : await listTab(env, u, who, media, new URL(req.url).origin, now);
   return `${CSS}<div class="au">${tabs}<div class="au-main">${body}${after}</div></div>${who === "admin" ? newDialog(u.get("folder")) : ""}`;
 }
 
@@ -411,7 +500,7 @@ function newDialog(folder: string | null): string {
 const menuForm = (id: number, action: string, label: string, extra = "", cls = "") =>
   `<form method="post" action="/admin/automations/${id}/${action}"${extra}><button${cls ? ` class="${cls}"` : ""}>${label}</button></form>`;
 
-async function listTab(env: Env, u: URLSearchParams, who: Role, label: Map<string, string>, now: number): Promise<string> {
+async function listTab(env: Env, u: URLSearchParams, who: Role, media: Media[], origin: string, now: number): Promise<string> {
   const folder = u.get("folder") || null;
   const q = (u.get("q") ?? "").trim().toLowerCase();
   const source = u.get("trigger") ?? "";
@@ -447,6 +536,15 @@ async function listTab(env: Env, u: URLSearchParams, who: Role, label: Map<strin
   });
   const all_folders = await folders(env);
   const admin = who === "admin";
+  const week = await weekStats(env, now - 7 * 86_400_000);
+  const posts = await linkedPosts(env, all, media, origin, now);
+  const waitsForPost = (t: Trigger) => Boolean(t.enabled) && t.source === "comment" && t.media_id === NEXT_POST;
+  const chip = (t: Trigger) => {
+    if (!waitsForPost(t)) return badge(t);
+    return posts.soon.has(t.id)
+      ? `<span class="st-b soon">${icon("clock", 12, 2.2)}Liga quando o post sair</span>`
+      : `<span class="st-b wait">${icon("hourglass", 12, 2.2)}Esperando o próximo post</span>`;
+  };
   const moveOpts = (cur: string | null) =>
     `<option value="" disabled selected>Mover para…</option>${cur ? `<option value="/">Nível principal</option>` : ""}${all_folders
       .filter((f) => f !== cur)
@@ -466,22 +564,30 @@ async function listTab(env: Env, u: URLSearchParams, who: Role, label: Map<strin
 ${menuForm(t.id, "duplicate", "Duplicar")}
 <form method="post" action="/admin/automations/${t.id}/move"><select name="folder" onchange="auMove(this)">${moveOpts(t.folder)}</select></form>
 ${menuForm(t.id, "delete", "Excluir", ` onsubmit="return confirm('Mover para a Lixeira?')"`, "dz")}</div></details>`
-        : "<span></span>";
-      // Two lines on one grid: the automation, then its trigger with the switch and the trigger's numbers.
-      return `<article class="au-row"><span class="cb">${admin ? `<input type="checkbox" name="ids" value="${t.id}" form="bulk" aria-label="Selecionar ${esc(name)}">` : ""}</span>
-<div class="nmc"><a class="nm" href="/admin/flows/${t.id}">${badge(t)}<span>${esc(name)}</span></a></div><span class="sp"></span>
-<div class="mc-num runs">${s.runs.toLocaleString("pt-BR")}</div><div class="mc-num ctr">${pct(s.clicks, s.runs)}</div><div class="mod">${ago(t.updated_at ?? t.created_at, now)}</div>${menu}
-${triggersOf(t)
-  .map((x, i, list) => {
-    // One line per trigger, each with its own numbers when there's more than one; the switch is the automation's.
-    const n = list.length > 1 ? (s.via?.get(x.id) ?? { runs: 0, clicks: 0 }) : s;
-    const note = i ? "" : `${t.draft && t.published_at ? ` · <i>alterações não publicadas</i>` : ""}${q && t.folder ? ` · em ${esc(t.folder)}` : ""}`;
-    return `<span class="sp"></span><div class="trg"><span class="ig"></span>${triggerLine(x, label)}${note}</div>
-<div class="sw">${i ? "" : sw}</div><div class="sub">${n.runs.toLocaleString("pt-BR")}</div><div class="sub">${pct(n.clicks, n.runs)}</div><span class="sp"></span><span class="sp"></span>`;
-  })
-  .join("")}${broadcastLine(broadcasts.get(t.id), s.runs, now)}</article>`;
+        : "";
+      const w = week.get(t.id);
+      const nums = (n: { runs: number; clicks: number }) => `${n.runs.toLocaleString("pt-BR")} ${n.runs === 1 ? "execução" : "execuções"}, CTR ${pct(n.clicks, n.runs)}`;
+      const several = triggersOf(t).length > 1;
+      // One line per trigger, each with its own numbers when there's more than one.
+      const lines = triggersOf(t)
+        .map((x) => `<span class="trg"><span class="ig"></span>${triggerLine(x, null)}${several ? ` · ${nums(s.via?.get(x.id) ?? { runs: 0, clicks: 0 })}` : ""}</span>`)
+        .join("");
+      const meta = `${several ? "Total: " : ""}${nums(s)} · modificada ${ago(t.updated_at ?? t.created_at, now)}${t.draft && t.published_at ? " · <i>alterações não publicadas</i>" : ""}${q && t.folder ? ` · em ${esc(t.folder)}` : ""}`;
+      return `<tr><td class="cb">${admin ? `<input type="checkbox" name="ids" value="${t.id}" form="bulk" aria-label="Selecionar ${esc(name)}">` : ""}</td>
+<td class="nmc"><a class="nm" href="/admin/flows/${t.id}">${esc(name)}</a>${lines}<span class="sm">${meta}</span>${broadcastLine(broadcasts.get(t.id), s.runs, now)}</td>
+<td class="pc">${posts.cell(t)}</td><td class="sc">${chip(t)}</td>
+<td class="r dms" data-l="DMs, 7 dias">${(w?.dms ?? 0).toLocaleString("pt-BR")}</td><td class="r clk" data-l="Cliques">${w ? pct(w.tapped, w.people) : "sem dados"}</td>
+<td class="sw">${sw}</td><td class="act"><a class="ed" href="/admin/flows/${t.id}">Abrir editor<span class="sr"> de ${esc(name)}</span></a>${menu}</td></tr>`;
     })
     .join("");
+  // The strip counts every automation, whatever the folder or filter.
+  const waiting = all.filter((t) => waitsForPost(t) && !posts.soon.has(t.id)).length;
+  const strip: [number, string][] = [
+    [all.filter((t) => t.enabled).length - waiting, "no ar"],
+    [waiting, "esperando o próximo post"],
+    [all.filter((t) => statusOf(t) === "off").length, "desligadas"],
+    [all.reduce((n, t) => n + (week.get(t.id)?.dms ?? 0), 0), "DMs enviadas em 7 dias"],
+  ];
   const counts = new Map<string, number>();
   for (const t of all) if (t.folder) counts.set(t.folder, (counts.get(t.folder) ?? 0) + 1);
   const folderTiles =
@@ -498,14 +604,15 @@ ${triggersOf(t)
             }</div>`,
           )
           .join("")}${admin ? `<button type="button" class="au-fd new" onclick="auFolder('create')">${icon("plus", 18, 1.8)}Nova pasta</button>` : ""}</div>`;
-  const sortLink = (k: string, l: string, cls = "") => {
+  const sortLink = (k: string, l: string) => {
     const on = sort === k;
     const next = on && order === "desc" ? "asc" : "desc";
-    return `<a class="${[cls, on ? "on" : ""].filter(Boolean).join(" ")}" href="${qs(base, { sort: k, order: next })}">${l}${on ? (order === "desc" ? " ↓" : " ↑") : " ↕"}</a>`;
+    return `<a class="${on ? "on" : ""}" href="${qs(base, { sort: k, order: next })}">${l}${on ? (order === "desc" ? " ↓" : " ↑") : " ↕"}</a>`;
   };
   const title = folder ? `<a href="/admin/automations">Minhas automações</a> › ${esc(folder)}` : q ? "Resultados da busca" : "Minhas automações";
   return `<div class="au-h"><h2>${title}</h2></div>
 <p class="au-note">As automações rodam só na conta de DM do Instagram. Só uma automação pode esperar o próximo post por vez.</p>
+<p class="au-strip">${strip.map(([n, l]) => `<span><b>${n.toLocaleString("pt-BR")}</b> ${l}</span>`).join("")}</p>
 <form class="au-f" method="get" action="/admin/automations">${folder ? `<input type="hidden" name="folder" value="${esc(folder)}">` : ""}<input type="hidden" name="sort" value="${sort}"><input type="hidden" name="order" value="${order}">
 <div class="srch">${icon("search", 16)}<input type="search" name="q" value="${esc(q)}" placeholder="Buscar em todas" aria-label="Buscar em todas as automações"></div>
 <select name="trigger" onchange="this.form.submit()" aria-label="Gatilho"><option value="">Qualquer gatilho</option>${SOURCES.map((s) => `<option value="${s.value}"${s.value === source ? " selected" : ""}>${s.label}</option>`).join("")}</select>
@@ -518,7 +625,12 @@ ${triggersOf(t)
     .join("")}</select></form>
 ${folderTiles}
 ${folder || q ? "" : `<div class="au-tr"><a href="/admin/automations?tab=trash">${icon("trash", 16, 1.8)}Lixeira</a></div>`}
-${rows ? `<div class="au-cols"><span></span>${sortLink("name", "Nome")}<span></span>${sortLink("runs", "Execuções", "r")}<span class="r">CTR</span>${sortLink("modified", "Modificada")}<span></span></div>${rows}` : `<div class="au-empty">${q || source || state ? "Nada encontrado." : folder ? "Esta pasta está vazia." : "Nenhuma automação ainda. Palavras-chave em comentários e DMs, respostas e menções em stories começam aqui."}</div>`}
+${
+  rows
+    ? `<p class="au-sort"><span>Ordenar por</span>${sortLink("name", "Nome")}${sortLink("runs", "Execuções")}${sortLink("modified", "Modificada")}</p>
+<table class="au-t"><thead><tr><th><span class="sr">Selecionar</span></th><th scope="col">Automação</th><th scope="col">Post vinculado</th><th scope="col">Status</th><th scope="col" class="r">DMs, 7 dias</th><th scope="col" class="r">Cliques</th><th scope="col">Ligada</th><th><span class="sr">Ações</span></th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<div class="au-empty">${q || source || state ? "Nada encontrado." : folder ? "Esta pasta está vazia." : "Nenhuma automação ainda. Palavras-chave em comentários e DMs, respostas e menções em stories começam aqui."}</div>`
+}
 ${
   admin
     ? `<form id="bulk" method="post" action="/admin/automations/bulk" class="au-bulk"><span>Selecionadas:</span><select name="folder"><option value="">Mover para…</option><option value="/">Nível principal</option>${all_folders.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}</select>
@@ -563,15 +675,15 @@ async function trashTab(env: Env, who: Role, label: Map<string, string>, now: nu
   const { results } = await env.DB.prepare(`SELECT * FROM triggers WHERE deleted_at IS NOT NULL AND id > 0 ORDER BY deleted_at DESC`).all<Trigger>();
   const rows = results
     .map(
-      (t) => `<article class="au-row"><span class="cb"></span><div class="nmc"><span class="nm">${badge(t)}<span>${esc(nameOf(t))}</span></span></div>
-<span class="sp"></span><span class="sp"></span><span class="sp"></span><div class="mod">excluída ${ago(t.deleted_at, now)}</div>${
+      (t) => `<tr><td class="cb"></td><td class="nmc"><span class="nm">${esc(nameOf(t))}</span><span class="trg"><span class="ig"></span>${triggerLine(t, label)}</span></td>
+<td class="sc">${badge(t)}</td><td class="pc"><span class="sm">excluída ${ago(t.deleted_at, now)}</span></td><td class="act">${
         who === "admin"
           ? `<details class="au-m"><summary aria-label="Mais">⋯</summary><div>${menuForm(t.id, "restore", "Restaurar")}${menuForm(t.id, "purge", "Excluir para sempre", ` onsubmit="return confirm('Excluir para sempre? Não dá para desfazer.')"`, "dz")}</div></details>`
-          : "<span></span>"
-      }<span class="sp"></span><div class="trg"><span class="ig"></span>${triggerLine(t, label)}</div></article>`,
+          : ""
+      }</td></tr>`,
     )
     .join("");
-  return `<div class="au-h"><h2><a href="/admin/automations">Minhas automações</a> › Lixeira</h2></div>${rows || '<div class="au-empty">A Lixeira está vazia.</div>'}`;
+  return `<div class="au-h"><h2><a href="/admin/automations">Minhas automações</a> › Lixeira</h2></div>${rows ? `<table class="au-t"><tbody>${rows}</tbody></table>` : '<div class="au-empty">A Lixeira está vazia.</div>'}`;
 }
 
 // ---------- the editor ----------

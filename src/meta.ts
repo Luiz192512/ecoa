@@ -650,10 +650,13 @@ export interface Media {
   permalink?: string;
   timestamp?: string;
   media_product_type?: string; // FEED | REELS | AD
+  media_type?: string; // IMAGE | VIDEO | CAROUSEL_ALBUM
+  media_url?: string;
+  thumbnail_url?: string; // videos only
 }
 
 export async function recentMedia(token: string, limit = 25): Promise<Media[]> {
-  const q = new URLSearchParams({ fields: "id,caption,permalink,timestamp,media_product_type", limit: String(limit) });
+  const q = new URLSearchParams({ fields: "id,caption,permalink,timestamp,media_product_type,media_type,media_url,thumbnail_url", limit: String(limit) });
   return (await graph<{ data: Media[] }>(`/me/media?${q}`, { headers: { Authorization: `Bearer ${token}` } })).data;
 }
 

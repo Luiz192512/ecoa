@@ -72,7 +72,7 @@ const get = (env: Env, path: string, pw = "pw") => worker.fetch(new Request(`htt
 
 let calls: { url: string; method: string; body: any }[] = [];
 let followers = new Set<string>();
-let posts: { id: string; timestamp: string; media_product_type?: string }[] = []; // /me/media, newest first
+let posts: { id: string; timestamp: string; media_product_type?: string; caption?: string; media_type?: string; thumbnail_url?: string }[] = []; // /me/media, newest first
 let nextMid = 0;
 beforeEach(() => {
   calls = [];
@@ -361,7 +361,61 @@ describe("the canvas: draft, publish, branching runs", () => {
   });
 });
 
+// One table row of the Automations list.
+const row = (html: string, name: string) => html.split("<tr>").find((r) => r.includes(`>${name}</a>`))?.split("</tr>")[0] ?? "";
+
 describe("the Automations page", () => {
+  it("table: linked post with thumbnail and schedule, waiting chips, counts strip, 7-day numbers, Abrir editor", async () => {
+    const env = await connected();
+    Object.assign(env, { HUB_TOKEN_KEY: btoa("k".repeat(32)) });
+    const now = Date.now();
+    const run = (sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).run();
+    const add = (id: number, name: string, media: string | null, enabled = 1) =>
+      run(`INSERT INTO triggers (id, source, keyword, name, dm, media_id, enabled, published_at, created_at) VALUES (?1, 'comment', 'X', ?2, '', ?3, ?4, 1, 1)`, id, name, media, enabled);
+    await add(1, "Soon", NEXT_POST);
+    await add(2, "Waiting", NEXT_POST);
+    await add(3, "Specific", "reel9");
+    await add(4, "Off", "gone", 0);
+    await add(5, "FromHub", "hub9");
+    posts = [{ id: "reel9", caption: "Coado na V60\nsegunda linha", timestamp: new Date(now - 864e5).toISOString(), media_type: "VIDEO", thumbnail_url: "https://cdn.example/t.jpg" }];
+    await run(`INSERT INTO hub_accounts (id, workspace_id, network, external_id, name, dm_engine, created_at, updated_at) VALUES ('ig', 'default', 'instagram', '1', 'ig', 1, 1, 1)`);
+    await run(`INSERT INTO hub_media (key, workspace_id, mime, bytes, status, created_at) VALUES ('default/a.jpg', 'default', 'image/jpeg', 1, 'ready', 1)`);
+    const hubPost = async (id: string, status: string, at: number, external: string | null) => {
+      await run(`INSERT INTO hub_posts (id, workspace_id, status, scheduled_at, created_at, updated_at) VALUES (?1, 'default', ?2, ?3, 1, 1)`, id, status, at);
+      await run(`INSERT INTO hub_variants (id, post_id, account_id, caption, media_keys, status, external_id, published_at) VALUES (?1, ?1, 'ig', ?2, '["default/a.jpg"]', ?3, ?4, ?5)`, id, `Legenda ${id}`, status, external, external ? at : null);
+    };
+    await hubPost("p1", "scheduled", now + 3 * 864e5, null);
+    await hubPost("p2", "published", now - 864e5, "hub9");
+    await run(`INSERT INTO hub_post_automations (variant_id, trigger_id) VALUES ('p1', 1)`);
+    const send = (id: number, sub: string, at: number) =>
+      run(`INSERT INTO flow_sends (id, trigger_id, subscriber_id, status, created_at) VALUES (?1, 3, ?2, 'sent', ?3)`, id, sub, at);
+    await send(1, "a", now - 1000);
+    await send(2, "b", now - 1000);
+    await send(3, "c", now - 8 * 864e5); // outside the 7 days
+    await run(`INSERT INTO flow_taps (send_id, port, created_at) VALUES (1, 'go', ?1), (3, 'go', ?1)`, now);
+
+    const html = await (await get(env, "/admin/automations")).text();
+    expect(row(html, "Soon")).toContain("Liga quando o post sair</span>");
+    expect(row(html, "Soon")).toContain("Legenda p1");
+    expect(row(html, "Soon")).toContain("Agendado, ");
+    expect(row(html, "Soon")).toMatch(/<img src="https:\/\/x\/m\/default\/a\.jpg\?e=/);
+    expect(row(html, "Waiting")).toContain('st-b wait">');
+    expect(row(html, "Waiting")).toContain('class="au-th wait"');
+    expect(row(html, "Specific")).toContain('<img src="https://cdn.example/t.jpg"');
+    expect(row(html, "Specific")).toContain("Coado na V60</span>");
+    expect(row(html, "Specific")).toContain("Publicado, ");
+    expect(row(html, "Specific")).toContain('data-l="DMs, 7 dias">2</td>');
+    expect(row(html, "Specific")).toContain('data-l="Cliques">50,0%</td>');
+    expect(row(html, "Specific")).toContain('href="/admin/flows/3">Abrir editor');
+    expect(row(html, "Off")).toContain("Post específico");
+    expect(row(html, "Off")).toContain('data-l="Cliques">sem dados</td>');
+    expect(row(html, "FromHub")).toContain("Legenda p2");
+    const strip = html.match(/<p class="au-strip">.*?<\/p>/)![0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    expect(strip).toBe("3 no ar 1 esperando o próximo post 1 desligadas 2 DMs enviadas em 7 dias");
+    expect(calls.filter((c) => c.url.includes("/me/media"))).toHaveLength(1); // no Instagram call beyond the page's one
+  });
+
+
   it("folders, search, sort, rename, duplicate, move, on/off, trash and bulk", async () => {
     const env = await connected();
     const a = await newAutomation(env, "dm");
@@ -372,8 +426,8 @@ describe("the Automations page", () => {
 
     let html = await (await get(env, "/admin/automations?sort=name&order=asc")).text();
     expect(html.indexOf("Alpha story")).toBeLessThan(html.indexOf("Zeta guide"));
-    expect(html).toMatch(/st-b live">NO AR<\/span><span>Zeta guide/);
-    expect(html).toMatch(/st-b draft">RASCUNHO<\/span><span>Alpha story/);
+    expect(row(html, "Zeta guide")).toContain('st-b live">NO AR</span>');
+    expect(row(html, "Alpha story")).toContain('st-b draft">RASCUNHO</span>');
     expect(html).toContain('<span class="chip">GUIA</span>');
 
     await worker.fetch(form("/admin/automations/folders", { act: "create", name: "Stories" }), env, ctx);
@@ -394,7 +448,7 @@ describe("the Automations page", () => {
 
     await worker.fetch(form(`/admin/automations/${a}/toggle`), env, ctx);
     expect((await getT(env, a))?.enabled).toBe(0);
-    expect(await (await get(env, "/admin/automations")).text()).toMatch(/st-b off">DESLIGADA<\/span><span>Zeta guide/);
+    expect(row(await (await get(env, "/admin/automations")).text(), "Zeta guide")).toContain('st-b off">DESLIGADA</span>');
     await post(env, dm("m1", "guide"));
     expect(sends()).toHaveLength(0);
     await worker.fetch(form(`/admin/automations/${a}/toggle`), env, ctx);
@@ -672,7 +726,7 @@ describe("broadcast status on the Automations page", () => {
     }
     const plain = await newAutomation(env);
     const page = await (await get(env, "/admin/automations")).text();
-    const card = (id: number) => page.slice(page.indexOf(`href="/admin/flows/${id}"`), page.indexOf("</article>", page.indexOf(`href="/admin/flows/${id}"`)));
+    const card = (id: number) => page.slice(page.indexOf(`href="/admin/flows/${id}"`), page.indexOf("</tr>", page.indexOf(`href="/admin/flows/${id}"`)));
     expect(card(ids[0])).toContain('<div class="bc paused"><b>Disparo pausado</b><span>0 de 330 enviados · 75 alcançáveis agora · reached its cap of 330</span></div>');
     expect(card(ids[1])).toContain(`<div class="bc scheduled"><b>Disparo agendado</b><span>começa em <time data-t="${now + 3600_000}"></time> · 0 de 330 enviados · 4 por minuto · 75 alcançáveis agora</span>`);
     expect(card(ids[2])).toContain('<div class="bc running"><b>Disparo enviando</b>');
@@ -710,10 +764,10 @@ describe("more than one trigger on an automation", () => {
     // The list: one line per trigger with its own runs; the automation's total on top.
     const page = await (await get(env, "/admin/automations")).text();
     const row = page.slice(page.indexOf(`href="/admin/flows/${id}"`));
-    expect(row).toMatch(/mc-num runs">2</);
+    expect(row).toContain("Total: 2 execuções");
     expect(row).toContain("A pessoa comenta num post ou reel específico");
     expect(row).toContain('A pessoa envia uma mensagem que contém <span class="chip">STYLE</span>');
-    expect([...row.slice(0, row.indexOf("</article>")).matchAll(/class="sub">(\d+)</g)].map((m) => m[1])).toEqual(["1", "1"]);
+    expect([...row.slice(0, row.indexOf("</tr>")).matchAll(/ · (\d+) execução,/g)].map((m) => m[1])).toEqual(["1", "1"]);
     expect((await (await get(env, "/admin/automations?trigger=dm")).text())).toContain(`href="/admin/flows/${id}"`); // the trigger filter sees it
 
     // Key metrics: all triggers, or one.
