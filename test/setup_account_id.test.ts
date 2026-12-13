@@ -25,7 +25,7 @@ const CONFIG = {
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-function preflight(whoami: string, extraEnv: Record<string, string> = {}) {
+function preflight(whoami: string, extraEnv: Record<string, string> = {}, config: object = CONFIG) {
   const dir = mkdtempSync(join(tmpdir(), "ecoa-setup-"));
   dirs.push(dir);
   mkdirSync(join(dir, "scripts"));
@@ -34,7 +34,7 @@ function preflight(whoami: string, extraEnv: Record<string, string> = {}) {
   cpSync("scripts/setup.mjs", join(dir, "scripts", "setup.mjs"));
   cpSync("templates", join(dir, "templates"), { recursive: true });
   writeFileSync(join(dir, "node_modules", "wrangler", "bin", "wrangler.js"), `process.stdout.write(${JSON.stringify(whoami)});`);
-  writeFileSync(join(dir, "fewchat.config.json"), JSON.stringify(CONFIG));
+  writeFileSync(join(dir, "fewchat.config.json"), JSON.stringify(config));
   const env = { ...process.env, ...extraEnv };
   if (!extraEnv.CLOUDFLARE_ACCOUNT_ID) delete env.CLOUDFLARE_ACCOUNT_ID;
   const r = spawnSync(process.execPath, [join(dir, "scripts", "setup.mjs"), "preflight"], { encoding: "utf8", env });
@@ -59,5 +59,16 @@ describe("setup: Cloudflare account id", () => {
     const r = preflight(`│ A │ ${ID} │\n│ B │ ${"f".repeat(32)} │\n`);
     expect(r.status).toBe(1);
     expect(r.wrangler).toContain("REPLACE_CLOUDFLARE_ACCOUNT_ID");
+  });
+});
+
+describe("setup: own domain", () => {
+  it("adds the route and keeps workers.dev", () => {
+    const r = preflight("", { CLOUDFLARE_ACCOUNT_ID: ID }, { ...CONFIG, domain: "app.example.com" });
+    expect(r.wrangler).toContain('"routes": [{ "pattern": "app.example.com", "custom_domain": true }]');
+    expect(r.wrangler).toContain('"workers_dev": true');
+  });
+  it("adds nothing without one", () => {
+    expect(preflight("", { CLOUDFLARE_ACCOUNT_ID: ID }).wrangler).not.toContain('"routes"');
   });
 });

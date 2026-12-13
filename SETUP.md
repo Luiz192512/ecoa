@@ -192,3 +192,8 @@ npm run update
 Baixa a versão nova, aplica as mudanças do banco (inclusive as `migrations/hub_*.sql`) e publica. `npm run deploy` publica o código **sem** aplicar mudanças do banco.
 
 Se algo não funcionar: `npm run check` e `docs/TROUBLESHOOTING.md`.
+
+## Domínio próprio (opcional)
+
+O domínio precisa estar na mesma conta da Cloudflare. Em `fewchat.config.json`, ponha `"domain": "ecoa.exemplo.com"` e troque `"url"` para `https://ecoa.exemplo.com`, depois rode `npm run update`. A Cloudflare cria o DNS e o certificado sozinha. O endereço `workers.dev` continua no ar para os links já enviados. Cadastre os endereços de retorno (`/auth/callback`, `/admin/hub/oauth/<rede>/callback`, `/deauthorize`, `/data-deletion`) com o domínio novo nos apps da Meta e do LinkedIn: o login só funciona pelo endereço cadastrado.
+

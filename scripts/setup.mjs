@@ -229,6 +229,8 @@ function build(c) {
   if (c.instagram_app_id) w = w.replace("REPLACE_INSTAGRAM_APP_ID", c.instagram_app_id);
   if (c.login === "unified") w = w.replace('"META_LOGIN_CONFIG_ID": ""', `"META_LOGIN_CONFIG_ID": ${ts(c.login_config_id || "REPLACE_LOGIN_CONFIG_ID")}`);
   if (c.link) w = w.replace("https://REPLACE_YOUR_LINK", c.link);
+  // Own domain (its zone must be on the same Cloudflare account). workers.dev stays on: links already sent point there.
+  if (c.domain) w = w.replace('"vars": {', `"workers_dev": true,\n  "routes": [{ "pattern": ${ts(c.domain)}, "custom_domain": true }],\n  "vars": {`);
   writeIfChanged(at("wrangler.jsonc"), `// BUILT by \`npm run setup\` from templates/wrangler.jsonc and fewchat.config.json. Edit those, not this file.\n${w}`);
 
   let b = readFileSync(at("templates", "brand.ts"), "utf8");
@@ -498,7 +500,7 @@ async function deploy(c, label) {
     throw fail([`Putting FewChat live failed (${label}):`, `      ${reason(r.out)}`, ...hints]);
   }
   const url = r.out.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/i)?.[0] ?? null;
-  return url;
+  return c.domain ? `https://${c.domain}` : url; // your own domain wins over the workers.dev address
 }
 
 // ------------------------------------------------------------------------------------------------- checks from outside
