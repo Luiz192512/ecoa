@@ -2,9 +2,9 @@
 import { esc, page, type Role } from "../../admin";
 import { icon } from "../../theme";
 import { listWorkspaces } from "../accounts";
-import { cancelPost, getPost, listPosts, retryVariant, type PostView } from "../publish";
-import type { HubEnv, PostStatus, Workspace } from "../types";
-import { brandColor, fmtWhen, glyph, HUB_CSS, localParts, NET, pill, POST_STATUS, VARIANT_STATUS, zonedUtc } from "./compose";
+import { cancelPost, getPost, listPosts, reschedulePost, retryVariant, type PostView } from "../publish";
+import { NETWORKS, type HubEnv, type Network, type PostStatus, type Workspace } from "../types";
+import { brandColor, brandParam, fmtWhen, glyph, HUB_CSS, localParts, NET, pill, POST_STATUS, VARIANT_STATUS, zonedUtc } from "./compose";
 
 const PATH = "/admin/hub/calendar";
 const DAY = 86_400_000;
@@ -20,6 +20,15 @@ const CSS = `<style>
 .cal .nav{display:flex;align-items:center;gap:6px}
 .cal .flt{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:0 0 12px}
 .cal .flt>div{flex:0 1 240px}.cal .flt select{margin:0}
+.cal .flt>.nets{flex:0 1 auto;display:flex;gap:6px;flex-wrap:wrap}
+.cal .nets .b{padding:0 10px;font-size:13px;gap:6px;border-color:var(--line)}
+.cal .nets .b[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.cal .flt>.hint{flex:1 1 280px;margin:0;font-size:13px;color:var(--mut)}
+.cal a.chip3[draggable=true]{cursor:grab}
+.cal .chip3.drag{opacity:.5;border-style:dashed}
+.cal .chip3 .r svg{margin-left:auto}
+.cal .day.drop{outline:2px dashed var(--pri);outline-offset:-2px}
+.cal .dzone{font-size:12px;line-height:16px;font-weight:600;color:var(--pri);margin:0;overflow-wrap:anywhere}
 .cal .seg{display:inline-flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden;background:var(--panel)}
 .cal .seg a{display:inline-flex;align-items:center;min-height:42px;padding:0 12px;font-size:13px;font-weight:600;color:var(--mut);text-decoration:none}
 .cal .seg a+a{border-left:1px solid var(--line)}
@@ -66,7 +75,7 @@ const CSS = `<style>
 const dayMs = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
 const monday = (t: number) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
-const validDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(dayMs(s)) === s;
+export const validDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(dayMs(s)) === s;
 
 export interface CalRange {
   view: "month" | "week";
@@ -115,14 +124,16 @@ export const postTitle = (p: PostView) => {
 };
 const firstError = (p: PostView) => p.variants.find((v) => v.status === "failed" && v.error)?.error ?? "";
 
-function chip(p: PostView, w: Workspace | undefined): string {
+function chip(p: PostView, w: Workspace | undefined, edit: boolean): string {
   const nets = [...new Set(p.variants.map((v) => v.network))];
   const time = localParts(when(p)).time;
   const label = POST_STATUS[p.status];
   const err = p.status === "failed" || p.status === "partial" ? firstError(p) : "";
   const statusText = err ? `${label}: ${err}` : label;
   const aria = `${postTitle(p)}, ${w?.name ?? "Marca"}, ${nets.map((n) => NET[n]).join(" e ")}, ${p.scheduledAt ? time : "sem horário"}, ${statusText}. Abrir o post`;
-  return `<li><a class="chip3" href="/admin/hub/posts/${encodeURIComponent(p.id)}" style="--b:${brandColor(w?.color ?? "")}" aria-label="${esc(aria)}"><span class="r"><b style="font-variant-numeric:tabular-nums">${p.scheduledAt ? time : "--:--"}</b>${nets.map((n) => glyph(n, true)).join("")}</span><span class="t">${esc(postTitle(p))}</span><span class="s${err ? " f" : ""}"><i aria-hidden="true" style="background:${DOT[p.status]}"></i>${esc(statusText)}</span></a></li>`;
+  // Only what has not left yet can be dragged; the server checks again (postAction "move").
+  const move = edit && (p.status === "draft" || p.status === "scheduled");
+  return `<li><a class="chip3" draggable="${move}"${move ? ` data-move="${esc(p.id)}" data-title="${esc(postTitle(p))}" data-time="${time}"` : ""} href="/admin/hub/posts/${encodeURIComponent(p.id)}" style="--b:${brandColor(w?.color ?? "")}" aria-label="${esc(aria)}"><span class="r"><b style="font-variant-numeric:tabular-nums">${p.scheduledAt ? time : "--:--"}</b>${nets.map((n) => glyph(n, true)).join("")}${move ? icon("grip", 12, 3) : ""}</span><span class="t">${esc(postTitle(p))}</span><span class="s${err ? " f" : ""}"><i aria-hidden="true" style="background:${DOT[p.status]}"></i>${esc(statusText)}</span></a></li>`;
 }
 
 const qs = (o: Record<string, string>) => "?" + new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
@@ -133,9 +144,16 @@ export async function calendarPage(env: HubEnv, req: Request, who: Role): Promis
   const today = localParts(Date.now()).date;
   const d = validDay(q.get("d")) ? q.get("d")! : today;
   const spaces = await listWorkspaces(env.DB);
-  const ws = spaces.some((w) => w.id === q.get("ws")) ? q.get("ws")! : "";
+  const wsParam = brandParam(req);
+  const ws = spaces.some((w) => w.id === wsParam) ? wsParam : "";
+  // ?net= comes from a toggle button, ?nets= is the form's memory of it; no parameter = every network, "none" = none.
+  const netParam = q.get("net") ?? q.get("nets");
+  const on = netParam ? NETWORKS.filter((n) => netParam.split(",").includes(n)) : [...NETWORKS];
+  const net = on.length === NETWORKS.length ? "" : on.join(",") || "none";
   const r = calendarRange(view, d);
-  const posts = (await listPosts(env.DB, r.from, r.to, ws || undefined)).sort((a, b) => when(a) - when(b));
+  const posts = (await listPosts(env.DB, r.from, r.to, ws || undefined))
+    .filter((p) => !net || p.variants.some((v) => on.includes(v.network)))
+    .sort((a, b) => when(a) - when(b));
   const byDay = new Map<string, PostView[]>();
   for (const p of posts) {
     const k = localParts(when(p)).date;
@@ -143,7 +161,7 @@ export async function calendarPage(env: HubEnv, req: Request, who: Role): Promis
   }
   const wsById = new Map(spaces.map((w) => [w.id, w]));
   const edit = who === "admin";
-  const link = (o: Record<string, string>) => PATH + qs({ view, ws, ...o });
+  const link = (o: Record<string, string>) => PATH + qs({ view, ws, net, ...o });
 
   const cells = r.days
     .map((day) => {
@@ -154,29 +172,51 @@ export async function calendarPage(env: HubEnv, req: Request, who: Role): Promis
       const isToday = day === today;
       const wd = SEMANA[r.days.indexOf(day) % 7];
       const add = edit && day >= today ? `<a href="/admin/hub/compose?date=${day}${ws ? `&amp;ws=${encodeURIComponent(ws)}` : ""}" aria-label="Criar post em ${n} ${MES[mo]}">${icon("plus", 14, 2.2)}</a>` : "";
-      const more = list.length > shown.length ? `<a class="more" href="${esc(PATH + qs({ view: "week", ws, d: day }))}">mais ${list.length - shown.length} ${list.length - shown.length === 1 ? "post" : "posts"}</a>` : "";
-      return `<li class="day${out ? " out" : ""}${isToday ? " today" : ""}"${isToday ? ' aria-current="date"' : ""}><span class="num"><b>${view === "week" ? `${wd} ` : `<span class="sr">${wd}, </span>`}${n}<span class="sr"> ${MES[mo]}${isToday ? ", hoje" : ""}, ${list.length ? `${list.length} ${list.length === 1 ? "post" : "posts"}` : "sem posts"}</span></b>${add}</span>${shown.length ? `<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px">${shown.map((p) => chip(p, wsById.get(p.workspaceId))).join("")}</ul>` : ""}${more}</li>`;
+      const more = list.length > shown.length ? `<a class="more" href="${esc(PATH + qs({ view: "week", ws, net, d: day }))}">mais ${list.length - shown.length} ${list.length - shown.length === 1 ? "post" : "posts"}</a>` : "";
+      const drop = edit && day >= today ? ` data-day="${day}" data-label="${n} ${MES[mo]}"` : "";
+      return `<li class="day${out ? " out" : ""}${isToday ? " today" : ""}"${isToday ? ' aria-current="date"' : ""}${drop}><span class="num"><b>${view === "week" ? `${wd} ` : `<span class="sr">${wd}, </span>`}${n}<span class="sr"> ${MES[mo]}${isToday ? ", hoje" : ""}, ${list.length ? `${list.length} ${list.length === 1 ? "post" : "posts"}` : "sem posts"}</span></b>${add}</span>${shown.length ? `<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px">${shown.map((p) => chip(p, wsById.get(p.workspaceId), edit)).join("")}</ul>` : ""}${more}</li>`;
     })
     .join("");
   const heads = SEMANA.map((s) => `<li class="hd" aria-hidden="true">${s}</li>`).join("");
   const unit = view === "month" ? "Mês" : "Semana";
   const nav = `<div class="nav"><a class="b ic" href="${esc(link({ d: r.prev }))}" aria-label="${unit} anterior">${icon("back", 18, 2)}</a><a class="b" href="${esc(link({}))}">Hoje</a><a class="b ic" href="${esc(link({ d: r.next }))}" aria-label="Próxim${view === "month" ? "o mês" : "a semana"}">${icon("chevron", 18, 2)}</a></div>`;
-  const filter = `<form class="flt" method="get" action="${PATH}" id="cal-f"><input type="hidden" name="view" value="${view}"><input type="hidden" name="d" value="${d}"><div><label for="cal-ws">Marca</label><select id="cal-ws" name="ws"><option value="">Todas as marcas</option>${spaces
+  const filter = `<form class="flt" method="get" action="${PATH}" id="cal-f"><input type="hidden" name="view" value="${view}"><input type="hidden" name="d" value="${d}">${net ? `<input type="hidden" name="nets" value="${net}">` : ""}<div><label for="cal-ws">Marca</label><select id="cal-ws" name="ws"><option value="">Todas as marcas</option>${spaces
     .map((w) => `<option value="${esc(w.id)}"${w.id === ws ? " selected" : ""}>${esc(w.name)}</option>`)
-    .join("")}</select></div><button type="submit" class="b">Filtrar</button></form>`;
+    .join("")}</select></div><button type="submit" class="b" data-apply>Filtrar</button><div class="nets" role="group" aria-label="Redes">${NETWORKS.map((n: Network) => {
+      const next = NETWORKS.filter((x) => (x === n ? !on.includes(x) : on.includes(x)));
+      return `<button type="submit" class="b" name="net" value="${next.join(",") || "none"}" aria-pressed="${on.includes(n)}">${glyph(n, true)}${NET[n]}</button>`;
+    }).join("")}</div>${edit ? `<p class="hint">Arraste um post para outro dia para reagendar; o horário fica igual. Pelo teclado, abra o post e mude a data em Editar.</p>` : ""}</form>`;
   const span = view === "month" ? `em ${r.title.toLowerCase()}` : `de ${r.title}`;
   const empty = posts.length
     ? ""
-    : `<section class="card empty" style="margin-bottom:12px"><span class="tag">${icon("info", 16, 2.2)}Vazio</span><b>${view === "month" ? "Mês livre" : "Semana livre"}</b><p>Nenhum post ${esc(span)}${ws ? ` em ${esc(wsById.get(ws)?.name ?? "")}` : ""}. ${edit ? "Escolha um dia para criar o primeiro." : ""}</p>${edit ? `<a class="b pri" href="/admin/hub/compose${ws ? `?ws=${encodeURIComponent(ws)}` : ""}">Criar post</a>` : ""}</section>`;
+    : `<section class="card empty" style="margin-bottom:12px"><span class="tag">${icon("info", 16, 2.2)}Vazio</span><b>${view === "month" ? "Mês livre" : "Semana livre"}</b><p>Nenhum post ${esc(span)}${ws ? ` em ${esc(wsById.get(ws)?.name ?? "")}` : ""}${net ? " nas redes marcadas" : ""}. ${edit ? "Escolha um dia para criar o primeiro." : ""}</p>${edit ? `<a class="b pri" href="/admin/hub/compose${ws ? `?ws=${encodeURIComponent(ws)}` : ""}">Criar post</a>` : ""}</section>`;
   const legend = `<div class="lg">${spaces.map((w) => `<span><span class="dot" style="background:${brandColor(w.color)}" aria-hidden="true"></span>${esc(w.name)}</span>`).join("")}<span style="gap:12px;flex-wrap:wrap">${(Object.keys(POST_STATUS) as PostStatus[])
     .map((s) => `<span><i aria-hidden="true" style="background:${DOT[s]}"></i>${POST_STATUS[s]}</span>`)
     .join("")}</span><span>Horário de Brasília</span></div>`;
-  const body = `${HUB_CSS}${CSS}<div class="hb cal ${view}">${q.get("ok") === "deleted" ? `<p class="msg ok" role="status">${OK.deleted}</p>` : ""}<div class="bar"><h2 id="cal-t">${esc(r.title)}</h2>${nav}</div>${filter}${empty}
-<div class="box"><ul class="grid" aria-labelledby="cal-t">${heads}${cells}</ul></div>${legend}</div>
-<script>(function(){var f=document.getElementById("cal-f");f.querySelector("button").hidden=true;document.getElementById("cal-ws").addEventListener("change",function(){f.submit()})})();</script>`;
-  const actions = `<div class="hb cal" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div class="seg" role="group" aria-label="Visualização"><a href="${esc(PATH + qs({ view: "month", ws, d }))}"${view === "month" ? ' aria-current="true"' : ""}>Mês</a><a href="${esc(PATH + qs({ view: "week", ws, d }))}"${view === "week" ? ' aria-current="true"' : ""}>Semana</a></div>${edit ? `<a class="b pri" href="/admin/hub/compose">${icon("plus", 18, 2)}Criar post</a>` : ""}</div>`;
+  const ok = q.get("ok") ?? "", erro = q.get("erro") ?? "";
+  const notice = ok === "deleted" || ok === "moved" ? `<p class="msg ok" role="status">${OK[ok]}</p>` : erro === "state" || erro === "past" ? `<p class="msg bad" role="alert">${ERRO[erro]}</p>` : "";
+  const mover = edit
+    ? `<form id="cal-mv" method="post" hidden><input type="hidden" name="action" value="move"><input type="hidden" name="date"><input type="hidden" name="back" value="${esc(qs({ view, ws, net, d }).slice(1))}"></form>`
+    : "";
+  const body = `${HUB_CSS}${CSS}<div class="hb cal ${view}">${notice}<div class="bar"><h2 id="cal-t">${esc(r.title)}</h2>${nav}</div>${filter}${empty}
+<div class="box"><ul class="grid" aria-labelledby="cal-t">${heads}${cells}</ul></div>${legend}${mover}</div>
+<script>${SCRIPT}</script>`;
+  const actions = `<div class="hb cal" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div class="seg" role="group" aria-label="Visualização"><a href="${esc(PATH + qs({ view: "month", ws, net, d }))}"${view === "month" ? ' aria-current="true"' : ""}>Mês</a><a href="${esc(PATH + qs({ view: "week", ws, net, d }))}"${view === "week" ? ' aria-current="true"' : ""}>Semana</a></div>${edit ? `<a class="b pri" href="/admin/hub/compose">${icon("plus", 18, 2)}Criar post</a>` : ""}</div>`;
   return page("Calendario", body, who, env, { actions });
 }
+
+// The brand select is the sidebar's switcher by another door; drag and drop only fills and submits the hidden form.
+const SCRIPT = `(function(){
+document.querySelector("#cal-f [data-apply]").hidden=true;document.getElementById("cal-ws").addEventListener("change",function(){pickBrand(this.value)});
+var mv=document.getElementById("cal-mv"),src=null,zone=null,hint=document.createElement("p");hint.className="dzone";
+function clear(){if(zone){zone.classList.remove("drop");hint.remove();zone=null}}
+if(!mv)return;
+document.addEventListener("dragstart",function(e){src=e.target.closest&&e.target.closest("[data-move]");if(!src)return;e.dataTransfer.setData("text/plain",src.dataset.title);e.dataTransfer.effectAllowed="move";src.classList.add("drag")});
+document.addEventListener("dragend",function(){if(src)src.classList.remove("drag");src=null;clear()});
+document.addEventListener("dragover",function(e){var day=src&&e.target.closest&&e.target.closest("[data-day]");if(!day||day.contains(src)){clear();return}e.preventDefault();
+if(day!==zone){clear();zone=day;day.classList.add("drop");hint.textContent='Solte para mover "'+src.dataset.title+'" para qui, '+day.dataset.label+", "+src.dataset.time;day.append(hint)}});
+document.addEventListener("drop",function(e){if(!src||!zone)return;e.preventDefault();mv.action="/admin/hub/posts/"+encodeURIComponent(src.dataset.move);mv.elements.date.value=zone.dataset.day;mv.submit()});
+})();`;
 
 // --- One post
 
@@ -187,10 +227,12 @@ const OK: Record<string, string> = {
   cancel: "Agendamento cancelado. O post voltou a ser rascunho.",
   retry: "Vamos tentar publicar de novo em instantes.",
   deleted: "Rascunho excluído.",
+  moved: "Post reagendado. O horário continua o mesmo.",
 };
 const ERRO: Record<string, string> = {
   state: "Isso não pode mais ser feito neste post. Veja o estado atual abaixo.",
   queued: "Este rascunho já foi enviado a uma rede antes e não pode ser excluído.",
+  past: "Esse horário já passou ou a data está longe demais. Escolha outro dia.",
 };
 
 export async function postPage(env: HubEnv, req: Request, who: Role, postId: string): Promise<Response> {
@@ -245,7 +287,8 @@ export async function deleteDraft(db: D1Database, postId: string): Promise<boole
   return ((res[2] as D1Result<{ id: string }>).results ?? []).length > 0;
 }
 
-// POST /admin/hub/posts/:id (admin only), form field action = cancel | retry (with variant) | delete.
+// POST /admin/hub/posts/:id (admin only), form field action = cancel | retry (with variant) | delete | move (with date,
+// from the calendar, which gets its own query string back in `back`).
 export async function postAction(env: HubEnv, req: Request, postId: string): Promise<Response> {
   const f = await req.formData().catch(() => null);
   const action = String(f?.get("action") ?? "");
@@ -263,6 +306,21 @@ export async function postAction(env: HubEnv, req: Request, postId: string): Pro
     if (!v || v.status !== "failed") return to("?erro=state");
     await retryVariant(env, v.id, now);
     return to("?ok=retry");
+  }
+  if (action === "move") {
+    const cal = (k: string, v: string) => {
+      const back = new URLSearchParams(String(f?.get("back") ?? ""));
+      back.delete("ok");
+      back.delete("erro");
+      back.set(k, v);
+      return to(`?${back}`, PATH);
+    };
+    if (p.status !== "draft" && p.status !== "scheduled") return cal("erro", "state");
+    const date = String(f?.get("date") ?? "");
+    if (!validDay(date) || date < localParts(now).date) return cal("erro", "past");
+    const at = zonedUtc(date, localParts(when(p)).time); // the time of day stays
+    if ((p.status === "scheduled" && at <= now) || at > now + 400 * DAY) return cal("erro", "past");
+    return (await reschedulePost(env, postId, at, now)) ? cal("ok", "moved") : cal("erro", "state");
   }
   if (action === "delete") {
     if (p.status !== "draft") return to("?erro=state");

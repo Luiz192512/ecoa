@@ -32,6 +32,9 @@ const PATHS: Record<string, string> = {
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
   chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -91,6 +94,12 @@ document.querySelectorAll("[data-theme-btn]").forEach(function(b){b.setAttribute
 function flipTheme(){var d=document.documentElement;setTheme((d.dataset.theme?d.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)?"light":"dark")}
 function foldNav(b){var min=document.documentElement.classList.toggle("nav-min");try{localStorage.setItem("nav",min?"min":"max")}catch(e){}
 b.setAttribute("aria-expanded",String(!min));b.setAttribute("aria-label",min?"Expandir navegação":"Recolher navegação");b.title=min?"Expandir":"Recolher"}
+function pickBrand(id){document.cookie="ws="+id+";path=/admin;samesite=lax;max-age="+(id?31536000:0);var u=new URL(location.href);u.searchParams.delete("ws");u.searchParams.delete("account");location.assign(u)}
+function markBrand(){var q=new URLSearchParams(location.search),m=document.cookie.match(/(?:^|; )ws=([\\w-]+)/),id=q.has("ws")?q.get("ws"):m?m[1]:"",d=document.querySelector(".bsw");if(!d)return;
+var all=Array.prototype.slice.call(d.querySelectorAll("[data-brand]")),cur=all.filter(function(b){return b.dataset.brand===id})[0]||all[0],name=cur.title;
+all.forEach(function(b){b.setAttribute("aria-pressed",String(b===cur))});var s=d.querySelector("summary");s.querySelector(".l").textContent=name;s.querySelector("i").style.background=cur.dataset.color;s.setAttribute("aria-label","Marca: "+name+". Trocar de marca");
+var t=document.querySelector(".tbb");if(t)t.textContent=cur.dataset.brand?name:""}
+document.addEventListener("DOMContentLoaded",markBrand);
 function info(){var b=document.querySelector(".ib");if(b)b.classList.toggle("swap")}
 function grow(t){t.style.height="auto";t.style.height=Math.min(t.scrollHeight,160)+"px"}
 function fmtTimes(root){var n=new Date();root.querySelectorAll("time[data-t]").forEach(function(el){var d=new Date(+el.dataset.t),o={hour:"numeric",minute:"2-digit"};
@@ -119,7 +128,7 @@ svg{flex:none}
 table.sr{display:block} /* a table ignores width:1px and would widen the page */
 
 /* ---------- sidebar: 215px, folds to a 64px icon rail. Everything in it is centered on x=32, so folding moves nothing ---------- */
-.side{position:fixed;top:0;bottom:0;left:0;width:var(--rail);background:var(--canvas);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;z-index:5;transition:width .3s var(--ease)}
+.side{position:fixed;top:0;bottom:0;left:0;width:var(--rail);background:var(--canvas);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;z-index:5;transition:width .3s var(--ease)}
 .brand{display:flex;align-items:center;gap:10px;height:60px;padding:0 20px;border-bottom:1px solid var(--line);font-size:19px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;flex:none;color:var(--ink);opacity:1}
 .brand:hover{opacity:1}
 .logo{width:24px;height:24px;display:grid;place-items:center;flex:none;color:var(--ink)}
@@ -127,6 +136,16 @@ table.sr{display:block} /* a table ignores width:1px and would widen the page */
 .side .who .av{width:28px;height:28px;font-size:12px}
 .side .who .l{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .side .who small{display:block;color:var(--mut);font-size:12px;line-height:16px}
+.bsw{flex:none;border-bottom:1px solid var(--line)}
+.bsw summary{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 20px 0 25px;font-weight:600;white-space:nowrap;cursor:pointer;list-style:none}
+.bsw summary::-webkit-details-marker{display:none}
+.bsw .l{overflow:hidden;text-overflow:ellipsis;min-width:0}.bsw .chv{margin-left:auto;display:grid;flex:none;transform:rotate(90deg);color:var(--mut)}
+.bsw i{width:14px;height:14px;border-radius:50%;flex:none;background:var(--mut);box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--mut)}
+.bsw>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:4px 8px 10px;max-height:40vh;overflow:hidden auto;scrollbar-width:thin}
+.bsw button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0;padding:0 17px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;cursor:pointer}
+html.nav-min .bsw>div{scrollbar-width:none}
+.bsw button[aria-pressed=true]{background:var(--navon);font-weight:600}
+.tbb{display:none}
 .side nav,.side .foot{display:flex;flex-direction:column;padding:8px;flex:none}
 .side .foot{border-top:1px solid var(--line)}
 .nv{display:flex;align-items:center;gap:12px;height:48px;padding:0 12px;border-radius:10px;color:var(--mut);font-size:14px;line-height:20px;white-space:nowrap;opacity:1;transition:background-color .15s,color .15s}
@@ -444,6 +463,7 @@ html:has(.ib),body:has(.ib){height:100%;overflow:hidden}
 /* ---------- narrower screens ---------- */
 @media (max-width:1263px){
   body,html.nav-min body{--rail:64px}
+  .bsw>div{scrollbar-width:none}
   .side .l{opacity:0}.fold{display:none}
   .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
   .cols{grid-template-columns:minmax(0,1fr)}
@@ -458,7 +478,8 @@ html:has(.ib),body:has(.ib){height:100%;overflow:hidden}
 @media (max-width:767px){
   body,html.nav-min body{--rail:0px}
   .side{top:auto;right:0;width:auto;height:calc(60px + env(safe-area-inset-bottom));overflow:visible;flex-direction:row;align-items:center;padding:0 4px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);background:var(--panel);transition:none}
-  .brand,.side .who,.side .gap,.fold,.side .foot{display:none}
+  .brand,.bsw,.side .who,.side .gap,.fold,.side .foot{display:none}
+  .tbb:not(:empty){display:block;flex:0 0 100%;font-size:12px;line-height:16px;color:var(--mut)}
   .side nav{flex-direction:row;flex:1;min-width:0;padding:0}
   .nv{flex:1 1 44px;justify-content:center;height:44px;padding:0}.nv .l{display:none}
   .side nav>.nv:is([href$="/admin/dashboard"],[href$="/admin/contacts"],[href$="/admin/ai"],[href$="/admin/hub/workspaces"],[href$="/admin/settings"]){display:none}

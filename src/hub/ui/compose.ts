@@ -5,7 +5,7 @@ import { NEXT_POST } from "../../comments";
 import { icon } from "../../theme";
 import { listAccounts, listWorkspaces } from "../accounts";
 import { mediaInfo } from "../media";
-import { getPost, savePost, type PostInput, type PostView } from "../publish";
+import { checkPost, getPost, savePost, type PostInput, type PostView } from "../publish";
 import type { HubEnv, MediaInfo, Network, PostStatus, SocialAccount, VariantStatus } from "../types";
 
 export const TZ = "America/Sao_Paulo";
@@ -89,6 +89,9 @@ function zonedUtc(d,t){var a=d.split("-").map(Number),b=t.split(":").map(Number)
 
 // --- Shared UI bits (the Calendário imports these).
 
+// The brand in view: the page's own ?ws (empty = all), else the sidebar switcher's cookie. Callers check it exists.
+export const brandParam = (req: Request) => new URL(req.url).searchParams.get("ws") ?? req.headers.get("Cookie")?.match(/(?:^|;\s*)ws=([\w-]+)/)?.[1] ?? "";
+
 export const glyph = (n: Network, small = false) => `<span class="gl${small ? " s" : ""}" style="background:${GLYPH[n][1]}" aria-hidden="true">${GLYPH[n][0]}</span>`;
 export const pill = (label: string, cls: string) => `<span class="pill st-${cls}">${label}</span>`;
 export const LIMITED_REASON = "A rede limita o que o Ecoa consegue ler desta conta. Os números podem chegar com atraso.";
@@ -136,10 +139,18 @@ const CSS = `<style>
 .cx .c1{flex:1.3 1 440px;min-width:0}.cx .c2{flex:1 1 280px;min-width:0}.cx .c3{flex:1 1 280px;min-width:0}
 .cx fieldset{border:0;margin:0 0 12px;padding:0;min-width:0}
 .cx legend{font-size:12px;font-weight:600;color:var(--mut);margin:6px 0;padding:0}
-.cx .acc{border-top:1px solid var(--line);padding:6px 0}
-.cx .ck{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-size:14px;font-weight:400;color:var(--ink);cursor:pointer}
-.cx .ck input{width:20px;height:20px;min-height:0;margin:0;flex:none;accent-color:var(--pri)}
-.cx .ck b{display:block;overflow-wrap:anywhere}
+.cx .acc{margin:0 0 12px}
+.cx .sw{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+.cx .sw input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;margin:0;padding:0}
+.cx .sw i{position:relative;width:40px;height:24px;border-radius:12px;background:var(--edge);flex:none}
+.cx .sw i::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.cx .sw input:checked+i{background:var(--pri)}.cx .sw input:checked+i::after{left:18px}
+.cx .sw input:focus-visible+i{outline:2px solid var(--pri);outline-offset:2px}
+.cx .sw .sub{font-weight:400;overflow-wrap:anywhere}
+.cx .chk{list-style:none;margin:0;padding:0}
+.cx .chk li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:13px;line-height:19px;overflow-wrap:anywhere}
+.cx .chk li>span:first-child{display:grid;flex:none}
+.cx .chk .ok>span:first-child{color:var(--up)}.cx .chk .warn>span:first-child{color:var(--warn)}.cx .chk .bad>span:first-child{color:var(--down)}
 .cx .cnt{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;font-size:12px;line-height:16px;color:var(--mut)}
 .cx .cnt b{color:var(--ink);font-variant-numeric:tabular-nums}
 .cx .cnt .over,.cx .cnt .over b{color:var(--down)}
@@ -148,7 +159,8 @@ const CSS = `<style>
 .cx [role=tab]{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left;width:auto;height:auto;min-height:44px;margin:0;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
 .cx [role=tab][aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .cx [role=tab][hidden]{display:none}
-.cx .bd{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor;line-height:16px;color:var(--down)}
+.cx .bd{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor;line-height:16px}
+.cx .bd.ok{color:var(--up)}.cx .bd.warn{color:var(--warn)}.cx .bd.bad{color:var(--down)}
 .cx .bd:empty{display:none}
 .cx .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}
 .cx .opts select{margin:0}
@@ -203,9 +215,9 @@ const tile = (key: string, name: string, meta: string, label: string) =>
   `<li class="tile"${key ? ` data-key="${esc(key)}"` : ""} draggable="true"><div class="th"><span>${esc(label)}</span></div><b class="fn">${esc(name)}</b><span class="meta">${esc(meta)}</span>
 <div class="mv"><button type="button" class="b ic" data-mv="-1" aria-label="Mover ${esc(name)} para trás">${icon("back", 16, 2)}</button><button type="button" class="b ic" data-mv="1" aria-label="Mover ${esc(name)} para frente">${icon("chevron", 16, 2)}</button><button type="button" class="b dz" data-rm>Remover<span class="sr"> ${esc(name)}</span></button></div></li>`;
 
-function accountBox(a: SocialAccount, on: boolean, shown: boolean): string {
+function accountSwitch(a: SocialAccount, on: boolean): string {
   const k = esc(a.id);
-  return `<div class="acc" data-ws="${esc(a.workspaceId)}"${shown ? "" : " hidden"} data-st="${a.status}"><label class="ck"><input type="checkbox" value="${k}" data-net="${a.network}" data-name="${esc(a.name)}" aria-describedby="ea-${k}"${on ? " checked" : ""}>${glyph(a.network)}<span><b>${esc(a.name)}</b><span class="sub">${KIND[a.network]}${a.status === "reconnect" ? ", precisa reconectar" : ""}</span></span></label><ul class="err" id="ea-${k}"></ul></div>`;
+  return `<div class="acc" data-ws="${esc(a.workspaceId)}" data-st="${a.status}"><label class="sw"><input type="checkbox" role="switch" value="${k}" data-net="${a.network}" data-name="${esc(a.name)}" aria-describedby="ea-${k}"${on ? " checked" : ""}><i aria-hidden="true"></i><span>Publicar no ${NET[a.network]}<span class="sub">${esc(a.name)}, ${KIND[a.network]}${a.status === "reconnect" ? ", precisa reconectar" : ""}</span></span></label><ul class="err" id="ea-${k}"></ul></div>`;
 }
 
 function accountPanel(a: SocialAccount, v: PostView["variants"][number] | undefined, shared: string, waiting: Waiting[], bound: number[]): string {
@@ -225,11 +237,11 @@ function accountPanel(a: SocialAccount, v: PostView["variants"][number] | undefi
         : `<p class="sub" style="margin:0">Nenhuma automação de comentário está esperando o próximo post. Crie uma em <a href="/admin/automations">Automação</a> e escolha "próximo post".</p>`
       : "";
   return `<div role="tabpanel" id="p-${k}" aria-labelledby="t-${k}" data-net="${a.network}" hidden>
-<label for="c-${k}">Legenda para ${esc(a.name)}</label><textarea id="c-${k}" rows="8" data-own="${v && v.caption !== shared ? 1 : 0}" aria-describedby="n-${k} ep-${k}">${esc(cap)}</textarea>
+${accountSwitch(a, Boolean(v))}<label for="c-${k}">Legenda para ${esc(a.name)}</label><textarea id="c-${k}" rows="8" data-own="${v && v.caption !== shared ? 1 : 0}" aria-describedby="n-${k}">${esc(cap)}</textarea>
 <p class="cnt" id="n-${k}"><span><b>0</b> de ${LIMIT[a.network].toLocaleString("pt-BR")} caracteres</span>${a.network === "instagram" ? "<span><b>0</b> de 30 hashtags</span>" : ""}</p>
 <span class="sub">Mudou aqui? Esta conta deixa de seguir a legenda principal.</span>
 <p class="sub" style="margin:8px 0 0">${NET_NOTE[a.network]}</p>
-${fmt || auto ? `<div class="opts">${fmt}${auto}</div>` : ""}<ul class="err" id="ep-${k}"></ul></div>`;
+${fmt || auto ? `<div class="opts">${fmt}${auto}</div>` : ""}</div>`;
 }
 
 export async function composePage(env: HubEnv, req: Request, who: Role): Promise<Response> {
@@ -249,7 +261,7 @@ export async function composePage(env: HubEnv, req: Request, who: Role): Promise
       `<section class="card empty"><span class="tag">${icon("info", 16, 2.2)}Vazio</span><b>Nenhuma conta conectada</b><p>Conecte o Instagram, o Facebook ou o LinkedIn de uma marca para criar o primeiro post.</p>${edit ? `<a class="b pri" href="/admin/hub/accounts">Conectar conta</a>` : ""}</section>`,
     );
 
-  const wsParam = q.get("ws") ?? "";
+  const wsParam = brandParam(req);
   const ws = post?.workspaceId ?? (spaces.some((w) => w.id === wsParam) ? wsParam : (accounts[0]?.workspaceId ?? spaces[0]?.id ?? "default"));
   const shared = post?.variants[0]?.caption ?? "";
   const byAcc = new Map(post?.variants.map((v) => [v.accountId, v]) ?? []);
@@ -270,13 +282,12 @@ export async function composePage(env: HubEnv, req: Request, who: Role): Promise
   const date = at?.date ?? (/^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dateParam >= today ? dateParam : "");
 
   const brandOpts = spaces.map((w) => `<option value="${esc(w.id)}"${w.id === ws ? " selected" : ""}>${esc(w.name)}</option>`).join("");
-  const boxes = accounts.map((a) => accountBox(a, byAcc.has(a.id), a.workspaceId === ws)).join("");
   const noAcc = spaces
     .filter((w) => !accounts.some((a) => a.workspaceId === w.id))
-    .map((w) => `<p class="sub acc" data-ws="${esc(w.id)}"${w.id === ws ? "" : " hidden"}>Esta marca não tem contas conectadas. <a href="/admin/hub/accounts">Conectar conta</a></p>`)
+    .map((w) => `<p class="sub" data-none="${esc(w.id)}"${w.id === ws ? "" : " hidden"}>Esta marca não tem contas conectadas. <a href="/admin/hub/accounts">Conectar conta</a></p>`)
     .join("");
   const tabs = accounts
-    .map((a) => `<button type="button" role="tab" id="t-${esc(a.id)}" aria-controls="p-${esc(a.id)}" aria-selected="false" tabindex="-1" hidden>${glyph(a.network)}${esc(a.name)}<span class="bd" id="bd-${esc(a.id)}"></span></button>`)
+    .map((a) => `<button type="button" role="tab" id="t-${esc(a.id)}" aria-controls="p-${esc(a.id)}" aria-selected="false" tabindex="-1"${a.workspaceId === ws ? "" : " hidden"}>${glyph(a.network)}${esc(a.name)}<span class="bd" id="bd-${esc(a.id)}"></span></button>`)
     .join("");
   const panels = accounts.map((a) => accountPanel(a, byAcc.get(a.id), shared, waiting, bound)).join("");
   const tiles = keys
@@ -290,16 +301,17 @@ export async function composePage(env: HubEnv, req: Request, who: Role): Promise
   const body = `<div class="cols"${edit ? "" : ' inert aria-disabled="true"'} id="cx"${post ? ` data-post="${esc(post.id)}"` : ""}>
 <div class="c1"><section class="card" aria-labelledby="h-post"><h2 id="h-post">Post</h2>
 <label for="cx-ws">Marca</label><select id="cx-ws">${brandOpts}</select>
-<fieldset><legend>Publicar em</legend>${boxes}${noAcc}</fieldset>
+${noAcc}
 <label for="cx-cap">Legenda (vale para todas as contas)</label><textarea id="cx-cap" rows="8" aria-describedby="cx-cnt">${esc(shared)}</textarea>
 <p class="cnt" id="cx-cnt"></p></section>
-<section class="card" aria-labelledby="h-adj"><h2 id="h-adj">Ajustes por conta</h2><div role="tablist" aria-label="Conta em edição">${tabs}</div>${panels}
-<div class="empty" id="cx-pick"><span class="tag">${icon("info", 16, 2.2)}Vazio</span><b>Escolha pelo menos uma conta</b><p>Marque uma conta em "Publicar em" para ajustar a legenda e o formato dela.</p></div></section>
+<section class="card" aria-labelledby="h-adj"><h2 id="h-adj">Onde publicar</h2><div role="tablist" aria-label="Conta em edição">${tabs}</div>${panels}
+<div class="empty" id="cx-pick"><span class="tag">${icon("info", 16, 2.2)}Vazio</span><b>Escolha pelo menos uma rede</b><p>Ligue "Publicar no Instagram", "Publicar no Facebook" ou "Publicar no LinkedIn" para continuar.</p></div></section>
 <section class="card" aria-labelledby="h-media"><h2 id="h-media">Mídia <span class="sub" style="display:inline;font-weight:400">vale para todas as contas</span></h2>
 <ul class="media" id="cx-media" aria-label="Arquivos do post, na ordem em que saem">${tiles}</ul>
 <label class="drop" id="cx-drop">${icon("up", 22, 1.8)}Adicionar foto ou vídeo<span class="sub">ou arraste os arquivos para cá</span><input class="sr" id="cx-file" type="file" accept="image/*,video/*" multiple></label>
 <template id="cx-tile">${tile("", "", "", "")}</template></section></div>
-<div class="c2"><section class="card" aria-labelledby="h-when"><h2 id="h-when">Agendamento</h2>
+<div class="c2">${edit ? `<section class="card" aria-labelledby="h-chk"><h2 id="h-chk">Verificações</h2><ul class="chk" id="cx-checks"></ul></section>
+<template id="cx-ic"><span>${icon("check", 16, 2.4)}</span><span>${icon("alert", 16, 2.2)}</span><span>${icon("x", 16, 2.4)}</span></template>` : ""}<section class="card" aria-labelledby="h-when"><h2 id="h-when">Agendamento</h2>
 <div class="when"><div><label for="cx-date">Data</label><input id="cx-date" type="date" value="${esc(date)}" min="${today}"></div><div><label for="cx-time">Horário (Brasília)</label><input id="cx-time" type="time" value="${esc(at?.time ?? "")}"></div></div>
 <p class="cnt" id="cx-warn" role="status"></p>
 ${edit ? `<div class="acts"><button type="button" class="b" data-go="draft">Salvar rascunho</button><button type="button" class="b" data-go="now">Publicar agora</button><button type="button" class="b pri" data-go="schedule">Agendar</button></div>` : '<p class="sub" style="margin-top:12px">Você está vendo sem permissão para editar.</p>'}
@@ -315,24 +327,50 @@ var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){retu
 var LIM=${JSON.stringify(LIMIT)},NETN=${JSON.stringify(NET)},CUT={instagram:125,facebook:250,linkedin:210};
 var root=id("cx"),ws=id("cx-ws"),cap=id("cx-cap"),st=id("cx-status"),live=id("cx-live"),list=id("cx-media"),drop=id("cx-drop"),file=id("cx-file");
 var boxes=$$(".acc input[type=checkbox]");
+var result=null,asked="",timer=null,seq=0;
 var nf=function(n){return n.toLocaleString("pt-BR")},len=function(s){return Array.from(s).length},tags=function(s){return (s.match(/#[\p{L}\p{N}_]+/gu)||[]).length};
 function say(t,bad){st.textContent=t;st.className="msg"+(t?(bad?" bad":" ok"):"")}
 function checked(){return boxes.filter(function(b){return b.checked})}
 function counter(el,s,net){var n=len(s),h=el.children;h[0].className=n>LIM[net]?"over":"";h[0].firstChild.textContent=nf(n);var ta=el.parentNode.querySelector("textarea");if(ta)ta.setAttribute("aria-invalid",n>LIM[net]);if(h[1]){var t=tags(s);h[1].className=t>30?"over":"";h[1].firstChild.textContent=nf(t)}return n>LIM[net]}
 function sel(tab){$$("[role=tab]").forEach(function(t){var on=t===tab;t.setAttribute("aria-selected",on);t.tabIndex=on?0:-1;id(t.getAttribute("aria-controls")).hidden=!on})}
+function body(mode){var keys=$$("li[data-key]",list).map(function(li){return li.dataset.key});
+  return {workspaceId:ws.value,draft:mode==="draft",variants:checked().map(function(b){var p=id("p-"+b.value),k=$("[data-opt=kind]",p),tr=$("[data-trig]",p),v={accountId:b.value,caption:$("textarea",p).value,mediaKeys:keys,options:{}};
+    if(k)v.options.kind=k.value;if(tr&&tr.value)v.triggerIds=[Number(tr.value)];return v})}}
+// The checklist: validate() runs on the server (check: true saves nothing), so the rules live in one place.
+function check(){var b=body("draft");b.scheduledAt=null;b.check=true;var s=JSON.stringify(b);if(s===asked)return;asked=s;result=null;clearTimeout(timer);var n=++seq;
+  if(!b.variants.length||$("li[data-up]",list))return;
+  timer=setTimeout(function(){fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:s}).then(function(r){return r.json()}).catch(function(){return {error:"Sem conexão: não deu para conferir."}}).then(function(j){if(n!==seq)return;result=j;draw()})},400)}
+function state(b){var p=id("p-"+b.value),net=b.dataset.net,out=[];
+  if(len($("textarea",p).value)>LIM[net])out.push(["bad","A legenda passou do limite de "+nf(LIM[net])+" caracteres."]);
+  $$("li.bad",list).forEach(function(li){out.push(["bad",$(".fn",li).textContent+" foi recusado. Remova ou troque o arquivo."])});
+  var up=$$("li[data-up]",list);up.forEach(function(li){out.push(["warn","Esperando o envio de "+$(".fn",li).textContent+" terminar."])});
+  if(up.length)return out;
+  if(!result)return out.concat([["warn","Conferindo..."]]);
+  var errs=(result.errors&&result.errors[b.value])||(result.error?[result.error]:[]);errs.forEach(function(m){out.push(["bad",m])});
+  if(!out.length)out.push(["ok","Texto e mídia dentro das regras do "+NETN[net]+"."]);
+  var tr=$("[data-trig]",p);if(tr&&tr.value)out.push(["ok","A automação \""+tr.options[tr.selectedIndex].text+"\" liga quando o post sair."]);
+  return out}
+function draw(){
+  boxes.forEach(function(b){var bd=id("bd-"+b.value),s=b.checked?state(b):[],has=function(k){return s.some(function(x){return x[0]===k})};
+    var k=!b.checked?"":has("bad")?"bad":has("warn")?"warn":"ok";bd.className="bd "+k;bd.textContent=k==="bad"?"Erro":k==="warn"?"Aviso":k?"Pronto":""});
+  var ul=id("cx-checks"),h=id("h-chk");if(!ul)return;
+  var tab=$("[role=tab][aria-selected=true]:not([hidden])"),b=tab&&boxes.filter(function(x){return "t-"+x.value===tab.id})[0];
+  h.textContent="Verificações"+(b?": "+NETN[b.dataset.net]:"");ul.textContent="";
+  if(!b)return;
+  var icons=id("cx-ic").content.children,I={ok:[0,"Pronto: "],warn:[1,"Aviso: "],bad:[2,"Erro: "]};
+  (b.checked?state(b):[["warn","Ligue \"Publicar no "+NETN[b.dataset.net]+"\" para conferir esta conta."]]).forEach(function(x){
+    var li=document.createElement("li"),t=document.createElement("span"),sr=document.createElement("span");li.className=x[0];sr.className="sr";sr.textContent=I[x[0]][1];t.append(sr,x[1]);li.append(icons[I[x[0]][0]].cloneNode(true),t);ul.append(li)})}
 function refresh(){
   var on=checked(),seen={},summary=[];
-  boxes.forEach(function(b){var t=id("t-"+b.value);t.hidden=!b.checked;if(!b.checked)id("p-"+b.value).hidden=true});
-  var cur=$("[role=tab][aria-selected=true]:not([hidden])");if(!cur&&on.length)sel(id("t-"+on[0].value));
+  if(!$("[role=tab][aria-selected=true]:not([hidden])")){var first=on.length?id("t-"+on[0].value):$("[role=tab]:not([hidden])");if(first)sel(first);else $$("[role=tabpanel]").forEach(function(p){p.hidden=true})}
   id("cx-pick").hidden=!!on.length;
   var off=on.filter(function(b){return b.closest(".acc").dataset.st==="reconnect"}).map(function(b){return b.dataset.name});
   var w=off.length?"Desconectada: "+off.join(", ")+". Reconecte em Contas, senão a publicação falha nessa conta.":"",we=id("cx-warn");if(we.textContent!==w)we.textContent=w;
   on.forEach(function(b){var p=id("p-"+b.value),ta=$("textarea",p),net=b.dataset.net,over=counter(id("n-"+b.value),ta.value,net);
-    id("bd-"+b.value).textContent=over?"Passou do limite":(id("ep-"+b.value).children.length?id("ep-"+b.value).children.length+" erro(s)":"");
     if(!seen[net]){seen[net]=1;summary.push(net)}});
   var c=id("cx-cnt");c.textContent="";var n=len(cap.value);
   summary.forEach(function(net){var s=document.createElement("span"),b=document.createElement("b");b.textContent=nf(n);s.append(NETN[net]+": ",b," de "+nf(LIM[net]));if(n>LIM[net])s.className="over";c.append(s)});
-  preview(on);
+  preview(on);check();draw();
 }
 function preview(on){
   var box=id("cx-prev");box.textContent="";var tiles=$$("li[data-key]",list),first=tiles[0];
@@ -347,14 +385,14 @@ function preview(on){
     if(a.length>cut){var more=document.createElement("span");more.className="more";more.textContent="mais";t.append(more)}
     d.append(h,m,t);box.append(d)});
 }
-ws.addEventListener("change",function(){$$(".acc").forEach(function(a){var on=a.dataset.ws===ws.value;a.hidden=!on;var i=$("input",a);if(i&&!on)i.checked=false});refresh()});
+ws.addEventListener("change",function(){boxes.forEach(function(b){var on=b.closest(".acc").dataset.ws===ws.value,t=id("t-"+b.value);t.hidden=!on;if(!on){b.checked=false;t.setAttribute("aria-selected","false")}});$$("[data-none]").forEach(function(p){p.hidden=p.dataset.none!==ws.value});refresh()});
 boxes.forEach(function(b){b.addEventListener("change",refresh)});
 cap.addEventListener("input",function(){$$("[role=tabpanel] textarea").forEach(function(t){if(t.dataset.own!=="1")t.value=cap.value});refresh()});
 $$("[role=tabpanel] textarea").forEach(function(t){t.addEventListener("input",function(){t.dataset.own=t.value===cap.value?"0":"1";refresh()})});
-$$("[data-opt=kind]").forEach(function(s){s.addEventListener("change",refresh)});
-$$("[role=tab]").forEach(function(t){t.addEventListener("click",function(){sel(t)});t.addEventListener("keydown",function(e){
+$$("[data-opt=kind],[data-trig]").forEach(function(s){s.addEventListener("change",refresh)});
+$$("[role=tab]").forEach(function(t){t.addEventListener("click",function(){sel(t);draw()});t.addEventListener("keydown",function(e){
   var all=$$("[role=tab]:not([hidden])"),i=all.indexOf(t),j=e.key==="ArrowRight"?i+1:e.key==="ArrowLeft"?i-1:e.key==="Home"?0:e.key==="End"?all.length-1:null;
-  if(j===null)return;e.preventDefault();var n=all[(j+all.length)%all.length];sel(n);n.focus()})});
+  if(j===null)return;e.preventDefault();var n=all[(j+all.length)%all.length];sel(n);n.focus();draw()})});
 // Media: measure, ask for an upload URL, PUT with progress, confirm.
 function names(){return $$("li",list).map(function(li){return $(".fn",li).textContent})}
 function announce(t){live.textContent=t}
@@ -397,23 +435,21 @@ list.addEventListener("dragend",function(){if(dragging)dragging.classList.remove
 list.addEventListener("dragover",function(e){var li=e.target.closest("li");if(!dragging||!li||li===dragging)return;e.preventDefault();var r=li.getBoundingClientRect();e.clientX<r.left+r.width/2?li.before(dragging):li.after(dragging)});
 // Saving.
 function clearErrors(){$$(".err").forEach(function(u){u.textContent=""})}
-function showErrors(errs){var rest=[];Object.keys(errs).forEach(function(k){var a=id("ea-"+k),p=id("ep-"+k);if(!a){rest=rest.concat(errs[k]);return}
-  errs[k].forEach(function(m){[a,p].forEach(function(u){var li=document.createElement("li");li.textContent=m;u.append(li)})})});refresh();return rest}
+function showErrors(errs){var rest=[],first="";Object.keys(errs).forEach(function(k){var a=id("ea-"+k);if(!a){rest=rest.concat(errs[k]);return}
+  first=first||k;errs[k].forEach(function(m){var li=document.createElement("li");li.textContent=m;a.append(li)})});if(first){sel(id("t-"+first));$("input",id("p-"+first)).focus()}refresh();return rest}
 function go(mode){
   clearErrors();var on=checked();
-  if(!on.length)return say("Escolha pelo menos uma conta em \"Publicar em\".",true);
+  if(!on.length)return say("Ligue \"Publicar no ...\" em pelo menos uma conta.",true);
   if($("li[data-up]",list))return say("Espere o envio dos arquivos terminar.",true);
   if($("li.bad",list))return say("Remova os arquivos recusados antes de continuar.",true);
   var d=id("cx-date").value,t=id("cx-time").value,at=d&&t?zonedUtc(d,t):null;
   if(mode==="schedule"){if(at===null)return say("Escolha a data e o horário.",true);if(at<Date.now())return say("Esse horário já passou. Escolha outro.",true)}
-  var keys=$$("li[data-key]",list).map(function(li){return li.dataset.key});
-  var body={workspaceId:ws.value,scheduledAt:mode==="now"?null:at,draft:mode==="draft",variants:on.map(function(b){var p=id("p-"+b.value),k=$("[data-opt=kind]",p),tr=$("[data-trig]",p),v={accountId:b.value,caption:$("textarea",p).value,mediaKeys:keys,options:{}};
-    if(k)v.options.kind=k.value;if(tr&&tr.value)v.triggerIds=[Number(tr.value)];return v})};
-  if(root.dataset.post)body.postId=root.dataset.post;
+  var data=body(mode);data.scheduledAt=mode==="now"?null:at;
+  if(root.dataset.post)data.postId=root.dataset.post;
   var btns=$$("[data-go]");btns.forEach(function(b){b.disabled=true});say("Salvando...");
-  fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return {}})}).then(function(j){
+  fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}).then(function(r){return r.json().catch(function(){return {}})}).then(function(j){
     if(j.id){say(mode==="draft"?"Rascunho salvo.":mode==="now"?"Publicando agora.":"Post agendado.");location.href="/admin/hub/posts/"+encodeURIComponent(j.id)+"?ok="+mode;return}
-    if(j.errors){var rest=showErrors(j.errors);say(rest.length?rest.join(" "):"Corrija os itens marcados em cada conta.",true);var f=$(".err li");if(f){var a=f.closest(".acc");if(a)$("input",a).focus()}return}
+    if(j.errors){var rest=showErrors(j.errors);say(rest.length?rest.join(" "):"Corrija os itens marcados em cada conta.",true);return}
     say(j.error||"Não foi possível salvar. Tente de novo.",true)}).catch(function(){say("Sem conexão. Tente de novo.",true)}).then(function(){btns.forEach(function(b){b.disabled=false})});
 }
 $$("[data-go]").forEach(function(b){b.addEventListener("click",function(){go(b.dataset.go)})});
@@ -426,7 +462,7 @@ const bad = (error: string, status = 400) => Response.json({ error }, { status }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // The browser's body, checked field by field. Returns the input or a pt-BR error.
-export async function parseCompose(env: HubEnv, raw: unknown, now: number): Promise<{ input: PostInput; postId?: string } | { error: string } | { errors: Record<string, string[]> }> {
+export async function parseCompose(env: HubEnv, raw: unknown, now: number): Promise<{ input: PostInput; postId?: string } | { error: string } | { errors: Record<string, string[]>; input: PostInput }> {
   if (!isObj(raw)) return { error: "Pedido inválido." };
   const { workspaceId, scheduledAt, draft, variants, postId } = raw;
   if (typeof workspaceId !== "string" || !(await listWorkspaces(env.DB)).some((w) => w.id === workspaceId)) return { error: "Essa marca não existe mais. Recarregue a página." };
@@ -472,12 +508,13 @@ export async function parseCompose(env: HubEnv, raw: unknown, now: number): Prom
     if (errs.length) errors[acc.id] = errs;
     out.push({ accountId: acc.id, caption, mediaKeys: keys as string[], options, ...(triggerIds?.length ? { triggerIds } : {}) });
   }
-  if (Object.keys(errors).length) return { errors };
   const input: PostInput = { workspaceId, scheduledAt: at, variants: out, ...(draft ? { draft: true } : {}) };
+  if (Object.keys(errors).length) return { errors, input };
   return { input, ...(typeof postId === "string" ? { postId } : {}) };
 }
 
 // POST /admin/hub/compose (admin only): JSON PostInput (+ optional postId) -> savePost; answers JSON.
+// With check: true it only answers what a save would refuse, per account, and writes nothing (the checklist).
 export async function composePost(env: HubEnv, req: Request): Promise<Response> {
   const text = await req.text().catch(() => "");
   if (text.length > MAX_BODY) return bad("Pedido grande demais.", 413);
@@ -490,6 +527,11 @@ export async function composePost(env: HubEnv, req: Request): Promise<Response> 
   const now = Date.now();
   const parsed = await parseCompose(env, raw, now);
   if ("error" in parsed) return bad(parsed.error);
+  if ((raw as { check?: unknown }).check === true) {
+    const { errors } = await checkPost(env.DB, parsed.input);
+    for (const [k, list] of Object.entries("errors" in parsed ? parsed.errors : {})) errors[k] = [...(errors[k] ?? []), ...list];
+    return Response.json({ errors });
+  }
   if ("errors" in parsed) return Response.json({ errors: parsed.errors }, { status: 422 });
   if (parsed.postId) {
     const cur = await getPost(env.DB, parsed.postId);

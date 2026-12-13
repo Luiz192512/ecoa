@@ -337,12 +337,10 @@ export interface PostView {
   }[];
 }
 
-// Creates (or, with postId, replaces a not-yet-published) post: validates every variant first (validate.ts) and saves
-// nothing if any fails. Scheduled in the past or "now" = due at the next tick.
-export async function savePost(env: HubEnv, input: PostInput, now: number, postId?: string): Promise<{ id: string } | { errors: Record<string, string[]> }> {
-  const db = env.DB;
+// Every account and validate.ts check a save runs, without writing anything (the composer's checklist asks this too).
+// `networks` lines up with input.variants only when there are no errors.
+export async function checkPost(db: D1Database, input: PostInput): Promise<{ errors: Record<string, string[]>; networks: Network[] }> {
   const errors: Record<string, string[]> = {};
-  if (!input.variants.length) return { errors: { post: ["Escolha ao menos uma conta."] } };
   const networks: Network[] = [];
   for (const iv of input.variants) {
     const errs: string[] = (errors[iv.accountId] ??= []);
@@ -363,6 +361,15 @@ export async function savePost(env: HubEnv, input: PostInput, now: number, postI
     if (errors[k].length) errors[k] = [...new Set(errors[k])];
     else delete errors[k];
   }
+  return { errors, networks };
+}
+
+// Creates (or, with postId, replaces a not-yet-published) post: validates every variant first (checkPost) and saves
+// nothing if any fails. Scheduled in the past or "now" = due at the next tick.
+export async function savePost(env: HubEnv, input: PostInput, now: number, postId?: string): Promise<{ id: string } | { errors: Record<string, string[]> }> {
+  const db = env.DB;
+  if (!input.variants.length) return { errors: { post: ["Escolha ao menos uma conta."] } };
+  const { errors, networks } = await checkPost(db, input);
   if (Object.keys(errors).length) return { errors };
 
   const stmts: D1PreparedStatement[] = [];
@@ -407,6 +414,13 @@ export async function cancelPost(env: HubEnv, postId: string, now: number): Prom
     env.DB.prepare("UPDATE hub_variants SET status = 'draft', updated_at = ? WHERE post_id = ? AND status = 'scheduled' AND EXISTS (SELECT 1 FROM hub_posts WHERE id = ? AND status = 'scheduled')").bind(now, postId, postId),
     env.DB.prepare("UPDATE hub_posts SET status = 'draft', updated_at = ? WHERE id = ? AND status = 'scheduled'").bind(now, postId),
   ]);
+}
+
+// Moves a draft or scheduled post to another time (calendar drag and drop). False when it is no longer either: the
+// scheduler claims a post with its own conditional UPDATE, so only one of the two wins.
+export async function reschedulePost(env: HubEnv, postId: string, at: number, now: number): Promise<boolean> {
+  const row = await env.DB.prepare("UPDATE hub_posts SET scheduled_at = ?, updated_at = ? WHERE id = ? AND status IN ('draft', 'scheduled') RETURNING id").bind(at, now, postId).first();
+  return Boolean(row);
 }
 
 // Queues one failed variant again (owner pressed "Tentar de novo"), unless it is already published. A variant that

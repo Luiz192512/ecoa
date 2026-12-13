@@ -38,8 +38,10 @@ The same thing, without the comment. The message arrives in your Inbox right awa
 1. **You write it once** in "Criar post", adjust the caption per account and add media. The browser uploads files straight to your storage on Cloudflare (R2).
 2. **Each account's version is checked** against that network's limits before it can be scheduled.
 3. **Every minute, FewChat's job picks up what is due** and publishes it through each network's official API. The network fetches your media through a signed link that expires.
-4. **A post that fails shows the network's reason** on the calendar, and your phone gets an alert if you set one up. When FewChat can't tell whether a post went out, it doesn't try again by itself: check the network first, so nothing is posted twice.
-5. **If you chose an automation**, it is attached to the Instagram post as soon as it is live.
+4. **Moving a post.** On the calendar, drag a draft or scheduled post to another day (the time stays), or open it and change the date. A post that is publishing or already out can't move.
+5. **One brand at a time.** The brand switcher under the logo (computer and tablet) filters Início, Criar post, Calendário, Analytics and Contas.
+6. **A post that fails shows the network's reason** on the calendar, and your phone gets an alert if you set one up. When FewChat can't tell whether a post went out, it doesn't try again by itself: check the network first, so nothing is posted twice.
+7. **If you chose an automation**, it is attached to the Instagram post as soon as it is live.
 
 Numbers in "Analytics" are collected from the networks every hour. LinkedIn gives none for personal profiles. The tokens that let Ecoa post are stored encrypted in your database, with a key (`HUB_TOKEN_KEY`) that lives only in your Worker's secrets.
 
