@@ -43,7 +43,7 @@ Cloudflare Worker `fewchat`, D1 database `fewchat`, queue `fewchat-send`, Durabl
 - **Draft vs live.** The editor autosaves the draft; Publish validates and copies it live. LIVE = enabled, OFF = disabled after a publish, DRAFT = never published. Delete = Trash.
 - **Runtime.** One run per person per automation. Messages send (24h window), smart delays of 15s or less run inline (a pause, then typing dots), longer ones park for the cron. Conditions: tag, stage, last message keyword, follows you, AI paused. Actions: tag, set stage, pause / resume AI, start another automation, **handoff** (resumes the AI for the lead and ends the flow). Comment triggers: the first bubble goes out as the private reply (button templates work there), then the run waits for a tap or reply.
 - **Stats.** Sent, Opened (read receipts, a floor), Clicked, per-button CTR. Instagram has no delivery webhook.
-- **Testing.** The editor's Test button gives a 3-digit code; DM it to the account from a second account and it runs the editor's current graph on a hidden copy, repeatable, never touching real stats. A comment trigger's first message goes as a plain DM in a test.
+- **Testing.** The editor's Test button gives a 6-digit code; DM it to the account from a second account and it runs the editor's current graph on a hidden copy, repeatable, never touching real stats. A comment trigger's first message goes as a plain DM in a test.
 - **Not possible on Instagram Login:** follow-triggered DMs (no follow webhook), buttons and quick replies on desktop (Instagram doesn't render them), more than one private reply per comment.
 
 ## Console (`/admin/*`)
@@ -134,4 +134,5 @@ node scripts/fc.mjs # automations from the terminal: list, show, posts, comments
 - Cloudflare's remote D1 refuses an upload containing an empty statement (a stray `;`), which the local one accepts: test SQL changes against a real database, not only `--local`.
 - Ecoa (`src/hub/`, plan in `docs/hub/plan.md`): `npm run update` applies `migrations/hub_*.sql`, `npm run deploy` does not. LinkedIn's video `status()` is what creates the post, so `poll()` marks `remote_ref` with `posting|` before asking. Never `DELETE /me/permissions` with a Page token: the login is shared with the DM account. `/deauthorize` also fires for a brand's Page owner, so the DM token is only dropped once Meta refuses it.
 - The preview config needs Git Bash on Windows: a bare `bash` there starts WSL.
+- Session cookies are keyed on `ADMIN_PASSWORD` and `session_gen`: a password change or a logout signs out every device. `/f/` links carry an HMAC tag (key in setting `click_key`).
 - After a non-trivial change, note what was non-obvious here so the next session doesn't relearn it.

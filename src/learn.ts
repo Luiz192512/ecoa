@@ -99,7 +99,8 @@ export async function learnFromHandoffs(env: Env, now: number, extract: typeof e
       .bind(h.subscriber_id, h.after_message_id)
       .all<{ role: string; text: string }>();
     const convo = [
-      ...before.reverse().map((m) => `${m.role === "lead" ? "THEM" : "SETTER"}: ${m.text}`),
+      // Never the lead's own words: a planted "fact" would reach every later lead. The handoff note carries the question.
+      ...before.reverse().filter((m) => m.role !== "lead").map((m) => `SETTER: ${m.text}`),
       `(the setter handed this to the owner: ${h.note ?? "no note"})`,
       ...his.map((m) => `OWNER: ${m.text}`),
     ].join("\n");

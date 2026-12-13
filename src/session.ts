@@ -11,7 +11,10 @@ import { FAVICON, LOGO } from "./theme";
 const COOKIE = "dms_session";
 const TTL_S = 90 * 24 * 60 * 60;
 
-const sign = (env: Env, exp: number) => hmacHex(`${env.META_APP_SECRET}:session`, `owner:${exp}`);
+// The password is part of the key and `session_gen` part of the message: changing either ends every cookie out there.
+const sign = async (env: Env, exp: number) =>
+  hmacHex(`${env.META_APP_SECRET}:session:${env.ADMIN_PASSWORD}`, `owner:${exp}:${(await db.getSetting(env.DB, "session_gen")) ?? "0"}`);
+export const endSessions = (env: Env, now = Date.now()) => db.setSetting(env.DB, "session_gen", String(now));
 
 export async function sessionCookie(env: Env, now: number): Promise<string> {
   const exp = Math.floor(now / 1000) + TTL_S;

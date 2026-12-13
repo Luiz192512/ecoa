@@ -1,8 +1,8 @@
 import { IG_HANDLE, ORIGIN } from "./brand";
-import { clearCookie, isPhone, loginPage, ownerId, sessionCookie } from "./session";
+import { clearCookie, endSessions, hasSession, isPhone, loginPage, ownerId, sessionCookie } from "./session";
 import { handleEcho } from "./autonomy";
 import { afterInbound } from "./fastpath";
-import { automationsPage, handleAdminPost, role } from "./admin";
+import { automationsPage, handleAdminPost, role, lockedOut, noteFailure, samePassword } from "./admin";
 import { drainComments, handleComment, lockNextPost, tellBacklog } from "./comments";
 import { syncComments } from "./comment_sync";
 import { runBroadcasts } from "./broadcast";
@@ -175,7 +175,7 @@ async function handleAuth(req: Request, env: Env, pathname: string): Promise<Res
   if (pathname === "/auth/start" || pathname === "/auth/login") {
     // /auth/start reconnects the account (admins only); /auth/login is the console's sign-in, open to anyone,
     // since the callback only lets the account this setter runs through.
-    if (pathname === "/auth/start" && !(await role(req, env))) return Response.redirect(`${url.origin}/login`, 302);
+    if (pathname === "/auth/start" && (await role(req, env)) !== "admin") return Response.redirect(`${url.origin}/login`, 302);
     // A phone would bounce into Instagram's app at the consent screen: send it to the password form instead.
     if (pathname === "/auth/login" && isPhone(req)) return Response.redirect(`${url.origin}/login`, 302);
     // Which login. Signing in to the console keeps the one in use, so it never moves the account by itself;
@@ -297,12 +297,22 @@ async function handleRevoke(req: Request, env: Env, pathname: string): Promise<R
   return Response.json({ url: `${new URL(req.url).origin}/data-deletion?code=${code}`, confirmation_code: code });
 }
 
+// Nothing outside the console may frame it. A 101 (the Inbox's WebSocket) can't be copied.
+function secured(req: Request, res: Response): Response {
+  if (res.status === 101 || !/^\/(admin|login)(\/|$)/.test(new URL(req.url).pathname)) return res;
+  const out = new Response(res.body, res);
+  if (!out.headers.has("Content-Security-Policy")) out.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+  out.headers.set("X-Content-Type-Options", "nosniff");
+  out.headers.set("Referrer-Policy", "same-origin");
+  return out;
+}
+
 // A thrown error (D1 busy during a big import, an API hiccup) must never become Cloudflare's 1101 page: the console
 // gets a page that retries itself, everything else a 503 (Meta retries webhooks on a non-2xx).
 async function guarded(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   try {
     await login(env);
-    return await route(req, env, ctx);
+    return secured(req, await route(req, env, ctx));
   } catch (e) {
     const { pathname } = new URL(req.url);
     await logError(env.DB, "request", `${req.method} ${pathname}`, e);
@@ -328,14 +338,22 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (pathname === "/login" && req.method === "POST") {
       // The password form: same 90-day cookie as Instagram login, so a phone signs in once.
       const pw = String((await req.formData().catch(() => null))?.get("password") ?? "");
-      if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return loginPage("Senha incorreta.", req);
+      if (await lockedOut(req, env)) return loginPage("Muitas tentativas erradas. Espere 15 minutos.", req);
+      if (!samePassword(pw, env.ADMIN_PASSWORD)) {
+        await noteFailure(req, env);
+        return loginPage("Senha incorreta.", req);
+      }
       return new Response(null, { status: 303, headers: { Location: `${new URL(req.url).origin}/admin/hub`, "Set-Cookie": await sessionCookie(env, Date.now()) } });
     }
     if (pathname === "/login") return (await role(req, env)) === "admin" ? Response.redirect(`${new URL(req.url).origin}/admin/hub`, 302) : loginPage(null, req);
-    if (pathname === "/logout") return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": clearCookie } });
+    if (pathname === "/logout") {
+      // Signs out every device; a link on another site only clears this browser's own cookie.
+      if (["same-origin", "none", null].includes(req.headers.get("Sec-Fetch-Site")) && (await hasSession(req, env))) await endSessions(env);
+      return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": clearCookie } });
+    }
     if ((pathname === "/deauthorize" || pathname === "/data-deletion") && req.method === "POST") return handleRevoke(req, env, pathname);
-    const click = pathname.match(/^\/f\/(\d+)(?:\/([A-Za-z0-9_-]+))?$/);
-    if (click) return flowClick(env, Number(click[1]), click[2] ?? null, Date.now());
+    const click = pathname.match(/^\/f\/(\d+)\.([0-9a-f]{12})(?:\/([A-Za-z0-9_-]+))?$/);
+    if (click) return flowClick(env, Number(click[1]), click[2], click[3] ?? null, Date.now());
     // Ecoa: post media that networks fetch while publishing. Public, but only with a valid signature (src/hub/media.ts).
     if (pathname.startsWith("/m/") && (req.method === "GET" || req.method === "HEAD")) return serveMedia(env as HubEnv, req, Date.now());
     if (pathname === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
@@ -378,7 +396,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       }
       if (pathname === "/admin/password") return Response.redirect(`${new URL(req.url).origin}/admin/dashboard`, 302);
       if (pathname.startsWith("/admin/media/")) return mediaRoute(env.DB, req, pathname, who === "review");
-      if (pathname === "/admin/live/ws") return env.LIVE ? env.LIVE.get(env.LIVE.idFromName("inbox")).fetch(req) : new Response("live updates off", { status: 501 });
+      if (pathname === "/admin/live/ws") {
+        const origin = req.headers.get("Origin");
+        if (req.method !== "GET" || req.headers.get("Upgrade") !== "websocket" || (origin && origin !== new URL(req.url).origin)) return new Response("websocket only", { status: 403 });
+        return env.LIVE ? env.LIVE.get(env.LIVE.idFromName("inbox")).fetch(req) : new Response("live updates off", { status: 501 });
+      }
       const e = await withSettings(env);
       const hub = await hubRoute(e, req, pathname, who);
       if (hub) return hub;

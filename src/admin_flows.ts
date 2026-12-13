@@ -784,7 +784,7 @@ export async function flowsAdminPost(env: Env, req: Request, path: string, who: 
       return json({ ok: true, status: "live" });
     }
     case "test": {
-      // A 3-digit code: DM it to the account from anywhere and this automation (as it is in the editor) runs on you.
+      // A 6-digit code: DM it to the account from anywhere and this automation (as it is in the editor) runs on you.
       const g = input?.graph ? sanitize(input.graph, triggerCfg(t)) : await editorGraph(env.DB, t);
       const code = await testCode(env.DB, id, g, now);
       const token = await db.getSetting(env.DB, "ig_token");

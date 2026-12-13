@@ -10,11 +10,31 @@ import { HEAD, icon, LOGO } from "./theme";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// Constant time for equal lengths, so a guess learns nothing from how fast it failed.
+export function samePassword(given: string, password: string): boolean {
+  let diff = given.length ^ password.length;
+  for (let i = 0; i < password.length; i++) diff |= password.charCodeAt(i) ^ given.charCodeAt(i);
+  return Boolean(password) && diff === 0;
+}
+
 export function authorized(req: Request, password: string): boolean {
   const header = req.headers.get("Authorization") ?? "";
-  if (!password || !header.startsWith("Basic ")) return false;
+  if (!header.startsWith("Basic ")) return false;
   const [, pass] = atob(header.slice(6)).split(/:(.*)/s);
-  return pass === password;
+  return samePassword(pass ?? "", password);
+}
+
+// 10 wrong passwords from one address lock that address out for 15 minutes.
+const FAIL_WINDOW_MS = 15 * 60_000;
+const failKey = (req: Request) => `login_fail:${req.headers.get("CF-Connecting-IP") ?? "?"}`;
+async function failures(req: Request, env: Env, now: number): Promise<{ n: number; since: number }> {
+  const [n, since] = ((await db.getSetting(env.DB, failKey(req))) ?? "0:0").split(":").map(Number);
+  return now - since < FAIL_WINDOW_MS ? { n, since } : { n: 0, since: now };
+}
+export const lockedOut = async (req: Request, env: Env, now = Date.now()) => (await failures(req, env, now)).n >= 10;
+export async function noteFailure(req: Request, env: Env, now = Date.now()): Promise<void> {
+  const f = await failures(req, env, now);
+  await db.setSetting(env.DB, failKey(req), `${f.n + 1}:${f.since}`);
 }
 
 export type Role = "admin" | "review";
@@ -22,7 +42,10 @@ export type Role = "admin" | "review";
 // The Instagram-login cookie (src/session.ts) or the basic-auth password; the reviewer only has a password.
 export async function role(req: Request, env: Env): Promise<Role | null> {
   if (await hasSession(req, env)) return "admin";
-  return authorized(req, env.ADMIN_PASSWORD) ? "admin" : authorized(req, env.REVIEW_PASSWORD) ? "review" : null;
+  if (!req.headers.get("Authorization")?.startsWith("Basic ") || (await lockedOut(req, env))) return null;
+  const who = authorized(req, env.ADMIN_PASSWORD) ? "admin" : authorized(req, env.REVIEW_PASSWORD) ? "review" : null;
+  if (!who) await noteFailure(req, env);
+  return who;
 }
 
 export function splitBubbles(text: string): string[] {

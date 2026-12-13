@@ -139,7 +139,7 @@ It looks at your live setup and tells you, in plain words, what works and what t
 1. Open your console (the address is in `MY-SETUP.md`) and click **Automation** → **New Automation**.
 2. Pick the template **Comment keyword → DM link** (or **Start from scratch** and choose the trigger **User comments on your Post or Reel**). Pick the post and type a keyword such as `GUIDE`.
 3. Click the message card and write the DM. Put your link on its button.
-4. Click **Test**. It gives you a 3-digit code: DM that code to your account from another account to see the whole flow, as often as you want.
+4. Click **Test**. It gives you a 6-digit code: DM that code to your account from another account to see the whole flow, as often as you want.
 5. Click **Publish**. From now on, everyone who comments the keyword gets the DM.
 
 ## How it works, in plain words

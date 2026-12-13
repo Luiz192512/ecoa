@@ -6,7 +6,7 @@ vi.mock("../src/brain", async (orig) => ({ ...(await orig<typeof import("../src/
 import { decide } from "../src/brain";
 import * as db from "../src/db";
 import { drainComments } from "../src/comments";
-import { buildMessage, flowTypingMs, ORIGIN, resumeInbound, runDueFlows } from "../src/flows";
+import { buildMessage, clickRef, flowTypingMs, ORIGIN, resumeInbound, runDueFlows } from "../src/flows";
 import worker from "../src/index";
 import { hmacHex } from "../src/meta";
 import { pace, tick, type Env } from "../src/setter";
@@ -341,13 +341,13 @@ describe("multi-step flows", () => {
 
     await post(env, tap("Send the Link!", "b:1:nx"));
     expect(sent()[1]).toEqual({
-      attachment: { type: "template", payload: { template_type: "button", text: "here it is", buttons: [{ type: "web_url", url: `${ORIGIN}/f/2/url`, title: "Guide" }] } },
+      attachment: { type: "template", payload: { template_type: "button", text: "here it is", buttons: [{ type: "web_url", url: `${ORIGIN}/f/${await clickRef(env.DB, 2)}/url`, title: "Guide" }] } },
     });
     expect(sends()).toHaveLength(2); // the delay holds the follow-up
     await post(env, tap("Send the Link!", "b:1:nx")); // tapped again: the flow doesn't repeat
     expect(sends()).toHaveLength(2);
 
-    const click = await worker.fetch(new Request(`${ORIGIN}/f/2/url`), env, ctx);
+    const click = await worker.fetch(new Request(`${ORIGIN}/f/${await clickRef(env.DB, 2)}/url`), env, ctx);
     expect(click.status).toBe(302);
     expect(click.headers.get("Location")).toBe("https://notion.so/guide");
 

@@ -9,7 +9,7 @@ import { lockNextPost, NEXT_POST, type Trigger } from "../src/comments";
 import { syncComments } from "../src/comment_sync";
 import { editorGraph } from "../src/graph";
 import * as db from "../src/db";
-import { ORIGIN, runDueFlows } from "../src/flows";
+import { clickRef, ORIGIN, runDueFlows } from "../src/flows";
 import { graphStats, loadGraph, sanitize, validate, type Graph } from "../src/graph";
 import worker from "../src/index";
 import { hmacHex } from "../src/meta";
@@ -245,7 +245,7 @@ describe("the canvas: draft, publish, branching runs", () => {
             text: "pick one",
             buttons: [
               { type: "postback", title: "YouTube", payload: "b:1:yt" },
-              { type: "web_url", url: `${ORIGIN}/f/1/site`, title: "Site" },
+              { type: "web_url", url: `${ORIGIN}/f/${await clickRef(env.DB, 1)}/site`, title: "Site" },
               { type: "postback", title: "AI stuff", payload: "q:1:ai" },
             ],
           },
@@ -269,7 +269,7 @@ describe("the canvas: draft, publish, branching runs", () => {
     expect((await db.getLead(env.DB, LEAD))?.status).toBe("active");
     expect((await env.DB.prepare(`SELECT tag FROM lead_tags ORDER BY tag`).all()).results).toEqual([{ tag: "ai" }, { tag: "yt" }]);
 
-    const click = await worker.fetch(new Request(`${ORIGIN}/f/1/site`), env, ctx);
+    const click = await worker.fetch(new Request(`${ORIGIN}/f/${await clickRef(env.DB, 1)}/site`), env, ctx);
     expect(click.headers.get("Location")).toBe(LINK);
 
     const stats = await graphStats(env.DB, id);
@@ -354,7 +354,7 @@ describe("the canvas: draft, publish, branching runs", () => {
     const reply = calls.find((c) => c.url.includes("/c1/replies"));
     expect(reply).toBeTruthy();
     await post(env, tap("Quero receber", "b:1:send"));
-    expect(sent()[1].attachment.payload).toMatchObject({ text: "aqui está 🎁", buttons: [{ type: "web_url", url: `${ORIGIN}/f/2/open`, title: "Abrir" }] });
+    expect(sent()[1].attachment.payload).toMatchObject({ text: "aqui está 🎁", buttons: [{ type: "web_url", url: `${ORIGIN}/f/${await clickRef(env.DB, 2)}/open`, title: "Abrir" }] });
     // Comment again: one DM per person per automation.
     await post(env, comment("LINK again", "c2"));
     expect(sends()).toHaveLength(2);
@@ -464,7 +464,7 @@ describe("stats", () => {
     expect(sends()).toHaveLength(0);
   });
 
-  it("Test: a 3-digit code DMed from any account runs the editor's version on them, again and again, outside the stats", async () => {
+  it("Test: a 6-digit code DMed from any account runs the editor's version on them, again and again, outside the stats", async () => {
     const env = await connected();
     const id = await newAutomation(env, "comment");
     await api(env, `/admin/flows/${id}/publish`, { graph: JSON.parse((await getT(env, id))!.draft!) });
@@ -473,7 +473,7 @@ describe("stats", () => {
     g.nodes.find((n: any) => n.id === "m1").data.bubbles[0].text = "edited, not published yet";
     const res = await api(env, `/admin/flows/${id}/test`, { graph: g });
     const { code, comment: isComment } = (await res.json()) as { code: string; comment: boolean };
-    expect(code).toMatch(/^\d{3}$/);
+    expect(code).toMatch(/^\d{6}$/);
     expect(isComment).toBe(true);
 
     await post(env, dm("t1", code));
@@ -490,8 +490,8 @@ describe("stats", () => {
     expect((await env.DB.prepare(`SELECT COUNT(*) n FROM flow_sends WHERE trigger_id = ?1`).bind(id).first<{ n: number }>())!.n).toBe(0);
     expect(await (await get(env, "/admin/automations")).text()).not.toContain(`test of #${id}`);
     expect(await (await get(env, "/admin/automations?tab=trash")).text()).not.toContain(`test of #${id}`);
-    // A random 3-digit DM is just a message.
-    await post(env, dm("t3", "999"));
+    // A random 6-digit DM is just a message.
+    await post(env, dm("t3", "999999"));
     expect(sends()).toHaveLength(3);
   });
 });

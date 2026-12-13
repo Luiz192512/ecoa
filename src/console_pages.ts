@@ -35,7 +35,7 @@ const HELP: [q: string, a: string][] = [
   ["Por que meus botões não aparecem no computador?", "O Instagram só mostra botões e respostas rápidas no app do celular. No instagram.com a mensagem aparece como texto simples. Teste as automações pelo celular."],
   [
     "Como testo uma automação sem mexer nas estatísticas?",
-    "Abra a automação, clique em Testar e envie o código de 3 dígitos por DM para a sua conta a partir de outra conta do Instagram. A versão que está na tela roda em uma cópia oculta, quantas vezes você quiser.",
+    "Abra a automação, clique em Testar e envie o código de 6 dígitos por DM para a sua conta a partir de outra conta do Instagram. A versão que está na tela roda em uma cópia oculta, quantas vezes você quiser.",
   ],
   [
     "O que os números da página DMs contam?",

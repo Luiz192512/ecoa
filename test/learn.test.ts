@@ -35,7 +35,7 @@ describe("learning from the owner's answers to handoffs", () => {
     const [, known, convo] = extract.mock.calls[0] as unknown as [string, string, string];
     expect(known).toContain("# Live community facts");
     expect(convo).toBe(
-      ["SETTER: hit me up whenever ur ready", "THEM: is there a refund policy", "(the setter handed this to the owner: asked about refunds)", "OWNER: no refunds but u can cancel anytime in 1 click"].join("\n"),
+      ["SETTER: hit me up whenever ur ready", "(the setter handed this to the owner: asked about refunds)", "OWNER: no refunds but u can cancel anytime in 1 click"].join("\n"),
     );
     await learnFromHandoffs(env, T0 + 20 * MIN, extract);
     expect(extract).toHaveBeenCalledTimes(1);

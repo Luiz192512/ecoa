@@ -11,7 +11,7 @@
 //   node scripts/fc.mjs set <id> [options]        change the trigger; saved as a draft unless --publish
 //   node scripts/fc.mjs publish <id>              publish the current draft
 //   node scripts/fc.mjs on|off <id>               switch a published automation on or off
-//   node scripts/fc.mjs test <id>                 a 3-digit code: DM it to the account to run the automation on you
+//   node scripts/fc.mjs test <id>                 a 6-digit code: DM it to the account to run the automation on you
 //   node scripts/fc.mjs trash <id>                move it to Trash (restore from the console's Trash tab)
 //   node scripts/fc.mjs broadcast <id> [options]  run automation <id> for a list of people, a few a minute, inside the
 //                                                 24h window only (src/broadcast.ts). Set up paused; --go starts it

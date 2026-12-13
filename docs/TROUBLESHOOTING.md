@@ -56,7 +56,7 @@ These are the steps in `MY-SETUP.md`. The step number is where to look.
 - **Is it LIVE?** A draft does nothing until you click Publish. OFF means it was switched off.
 - **Is the keyword a whole word in the comment?** `GUIDE` matches "guide please" but not "guides". Add the plural as a second keyword, separated by a comma.
 - **Is it on the right post?** An automation for one post ignores comments on every other post.
-- **Did this person already get it?** Each person gets an automation once. To test over and over, use the editor's **Test** button: it gives a 3-digit code to DM from another account.
+- **Did this person already get it?** Each person gets an automation once. To test over and over, use the editor's **Test** button: it gives a 6-digit code to DM from another account.
 - **Did the same keyword match another automation?** One for a specific post wins over one for every post.
 - **Does Home show "Delivery problems"?** It lists the reason Instagram gave.
 

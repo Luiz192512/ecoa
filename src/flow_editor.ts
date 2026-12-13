@@ -483,7 +483,7 @@ function renderTop() {
 }
 document.addEventListener("click", function () { var m = top.querySelector(".fe-menu>div"); if (m) m.hidden = true; });
 
-// Test: a 3-digit code to DM the account from another one; the automation as it is right now runs on
+// Test: a 6-digit code to DM the account from another one; the automation as it is right now runs on
 // whoever sent it. Asking again gives a fresh code (and picks up edits made since).
 function openTest() {
   var old = document.querySelector(".fe-test");

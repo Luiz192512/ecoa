@@ -12,7 +12,7 @@ import * as db from "./db";
 import { DB_BLIP, logError } from "./health";
 import { findByName, loadGraph, moreOf, publish, triggersOf, type ActionItem, type Bubble, type Graph, type MessageData, type Node, type QuickReply, type Rule, type Variant } from "./graph";
 import { fillLink } from "./manychat";
-import { fetchProfile, graph, messagingOf, metaHeld, metaHeldUntil, midKey, RATE_LIMITED, senderAction, subscribe, type MetaEvent, type Routed } from "./meta";
+import { fetchProfile, graph, messagingOf, metaHeld, metaHeldUntil, midKey, RATE_LIMITED, senderAction, subscribe, type MetaEvent, type Routed, hmacHex } from "./meta";
 import { pace, type Env } from "./setter";
 
 const INLINE_DELAY_S = 15; // webhook work gets about 30s after the response
@@ -150,6 +150,7 @@ export function buildMessage(
   qrs: QuickReply[],
   sendId: number,
   link: string,
+  ref = String(sendId), // what /f/ carries: the send id plus its tag (clickRef)
 ): { message: object; text: string; url: string | null; urls: Record<string, string> } {
   const [text] = fillLink([b.text], link);
   const buttons: object[] = [];
@@ -159,7 +160,7 @@ export function buildMessage(
     if (x.url !== undefined) {
       const url = fillLink([x.url], link)[0];
       urls[x.id] = url;
-      buttons.push({ type: "web_url", url: `${ORIGIN}/f/${sendId}/${x.id}`, title: x.title });
+      buttons.push({ type: "web_url", url: `${ORIGIN}/f/${ref}/${x.id}`, title: x.title });
       labels.push(`${x.title} (${url})`);
     } else {
       buttons.push({ type: "postback", title: x.title, payload: `b:${sendId}:${x.id}` });
@@ -213,7 +214,7 @@ export async function sendFlowMessage(
     .bind(triggerId, nodeId, part, leadId, now)
     .first<{ id: number }>();
   const sendId = row!.id;
-  const built = buildMessage(b, qrs, sendId, env.SKOOL_LINK);
+  const built = buildMessage(b, qrs, sendId, env.SKOOL_LINK, await clickRef(env.DB, sendId));
   const fail = (e: unknown) => env.DB.prepare(`UPDATE flow_sends SET status = 'failed', error = ?2 WHERE id = ?1`).bind(sendId, String(e)).run();
   let res: { recipient_id?: string; message_id: string };
   let text = built.text;
@@ -717,8 +718,19 @@ export async function runDueFlows(env: Env, now: number): Promise<void> {
   }
 }
 
-// GET /f/<send id>[/<button>]: count the click, then off to the real link.
-export async function flowClick(env: Env, id: number, button: string | null, now: number): Promise<Response> {
+// Send ids count up, so the link carries a tag only this Worker can make: nobody walks them to inflate clicks.
+export async function clickRef(d1: D1Database, id: number): Promise<string> {
+  let key = await db.getSetting(d1, "click_key");
+  if (!key) {
+    await d1.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('click_key', ?1)`).bind(crypto.randomUUID()).run();
+    key = (await db.getSetting(d1, "click_key"))!;
+  }
+  return `${id}.${(await hmacHex(key, `click:${id}`)).slice(0, 12)}`;
+}
+
+// GET /f/<send id>.<tag>[/<button>]: count the click, then off to the real link.
+export async function flowClick(env: Env, id: number, tag: string, button: string | null, now: number): Promise<Response> {
+  if ((await clickRef(env.DB, id)) !== `${id}.${tag}`) return new Response("not found", { status: 404 });
   const send = await env.DB.prepare(`SELECT url, urls FROM flow_sends WHERE id = ?1`).bind(id).first<{ url: string | null; urls: string | null }>();
   const url = button ? (JSON.parse(send?.urls ?? "{}") as Record<string, string>)[button] : send?.url;
   if (!url) return new Response("not found", { status: 404 });
@@ -783,7 +795,7 @@ export async function saveMenu(env: Env, token: string, lines: string): Promise<
 }
 
 // ---------- testing from a DM (the editor's Test button) ----------
-// The editor hands out a 3-digit code. Whoever DMs it gets the automation as it is in the editor right now
+// The editor hands out a 6-digit code. Whoever DMs it gets the automation as it is in the editor right now
 // (unpublished changes included), as often as they like. It runs on a hidden copy with id -<automation id>, so test
 // sends and taps never count in the real automation's stats, and its once-per-person rule doesn't apply.
 
@@ -803,13 +815,13 @@ export async function testCode(d1: D1Database, triggerId: number, graph: Graph, 
   const { results: taken } = await d1.prepare(`SELECT key FROM settings WHERE key LIKE 'test_code:%'`).all<{ key: string }>();
   const used = new Set(taken.map((r) => r.key.slice(10)));
   let code = "";
-  for (let i = 0; i < 50 && (!code || used.has(code)); i++) code = String(100 + Math.floor(Math.random() * 900));
+  for (let i = 0; i < 50 && (!code || used.has(code)); i++) code = String(100_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900_000));
   await db.setSetting(d1, `test_code:${code}`, JSON.stringify({ trigger: shadow, exp: now + TEST_CODE_MS }));
   return code;
 }
 
 async function startTestRun(env: FlowEnv, token: string, lead: string, text: string, now: number): Promise<boolean> {
-  const code = text.trim().match(/^\d{3}$/)?.[0];
+  const code = text.trim().match(/^\d{6}$/)?.[0];
   if (!code) return false;
   const raw = await db.getSetting(env.DB, `test_code:${code}`);
   const t = raw ? (JSON.parse(raw) as { trigger: number; exp: number }) : null;
