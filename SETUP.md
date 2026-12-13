@@ -148,7 +148,7 @@ Para contas que são suas, o acesso padrão da Meta basta: **não precisa de App
 
 ## 8. Perfil do LinkedIn
 
-1. developer.linkedin.com/apps → **Create app**: nome "Ecoa", uma Página do LinkedIn (o LinkedIn exige, mesmo que você só publique no perfil pessoal) e um logo (`docs/hub/design/ecoa-logo-300.png`).
+1. www.linkedin.com/developers/apps → **Create app**: nome "Ecoa", uma Página do LinkedIn (o LinkedIn exige, mesmo que você só publique no perfil pessoal) e um logo (`docs/hub/design/ecoa-logo-300.png`).
 2. Aba **Products**: adicione "Sign In with LinkedIn using OpenID Connect" e "Share on LinkedIn".
 3. Aba **Auth**: redirect `<url>/admin/hub/oauth/linkedin/callback`. O Client ID e o Client Secret vão no `.env` como `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`.
 

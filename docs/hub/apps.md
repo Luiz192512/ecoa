@@ -10,7 +10,7 @@
    - A second Facebook Login for Business configuration, type **User access token**, assets Pages and Instagram accounts, permissions `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`. Its ID goes in `.env` as `META_HUB_LOGIN_CONFIG_ID`.
    - Valid OAuth redirect URIs: `<url>/auth/callback` (FewChat) and `<url>/admin/hub/oauth/facebook/callback` (Ecoa).
    - Instagram product (Instagram accounts without a Page): redirect `<url>/admin/hub/oauth/instagram/callback`; its Instagram app id and secret go in `.env` as `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET`.
-3. LinkedIn app (developer.linkedin.com/apps): name "Ecoa", LinkedIn Page "Enz Softwares", logo `docs/hub/design/ecoa-logo-300.png`, products "Sign In with LinkedIn using OpenID Connect" and "Share on LinkedIn", Auth tab redirect `<url>/admin/hub/oauth/linkedin/callback`. Client ID and secret go in `.env` as `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET`.
+3. LinkedIn app (www.linkedin.com/developers/apps): name "Ecoa", LinkedIn Page "Enz Softwares", logo `docs/hub/design/ecoa-logo-300.png`, products "Sign In with LinkedIn using OpenID Connect" and "Share on LinkedIn", Auth tab redirect `<url>/admin/hub/oauth/linkedin/callback`. Client ID and secret go in `.env` as `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET`.
 4. `HUB_TOKEN_KEY` in `.env`: `openssl rand -base64 32`.
 5. `npm run setup` again stores every secret in the Worker; then Contas → Conectar.
 
