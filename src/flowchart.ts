@@ -113,7 +113,7 @@ ${svgBars}</svg>
 
 // Flow chart styles, kept here so theme.ts stays untouched. Columns sit over the SVG; the bars live under the labels.
 const FLOW_CSS = `<style>
-.fc{position:relative;margin-top:20px;padding:96px 0 8px}
+.fc{position:relative;margin-top:20px;padding:96px 0 8px;overflow-wrap:normal}
 .fc-svg{display:block;width:100%;height:${H}px;overflow:visible}
 .fc-flow{transition:opacity .15s}
 .fc-empty-bar{fill:none;stroke:var(--line);stroke-width:1;stroke-dasharray:3 4;vector-effect:non-scaling-stroke}

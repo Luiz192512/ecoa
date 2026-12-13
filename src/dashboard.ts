@@ -72,7 +72,7 @@ const groupAvatar = (cls = "") => `<span class="av grp ${cls}">${icon("users", 2
 export const aiState = (aiOn: boolean, status: string) =>
   status === "flagged" ? "Sinalizada" : status === "done" ? "Encerrada" : !aiOn ? "IA desligada" : status === "paused" ? "Pausada" : "IA ligada";
 // Display names only: the ids are what's stored and compared.
-const STAGE_NAME: Record<string, string> = { opener: "Abertura", lead: "Lead", qualify: "Qualificação", pitch: "Oferta", link_sent: "Link enviado", joined: "Entrou", closed: "Encerrado" };
+export const STAGE_NAME: Record<string, string> = { opener: "Abertura", lead: "Lead", qualify: "Qualificação", pitch: "Oferta", link_sent: "Link enviado", joined: "Entrou", closed: "Encerrado" };
 const STATUS_NAME: Record<string, string> = { active: "Ativa", paused: "Pausada", flagged: "Sinalizada", done: "Concluída" };
 const stageName = (s: string) => esc(STAGE_NAME[s] ?? s);
 const stageTag = (s: string) => `<span class="stg" style="color:${STAGE_COLOR[s] ?? "#8e8e8e"}">${stageName(s)}</span>`;
@@ -537,7 +537,7 @@ export async function manualReply(env: Env, lead: db.Lead, bubbles: string[], no
   if (after?.status === "sent") return null;
   // A failed hand reply stays here, in the thread.
   await db.setDraftStatus(env.DB, draft!.id, "rejected", after?.error ?? after?.status ?? null);
-  return `Não enviada: ${after?.error ?? after?.status}`;
+  return `Não enviada: ${after?.error ?? (after?.status === "expired" ? "a janela de 24 horas fechou" : after?.status)}`;
 }
 
 // ---------- Live updates ----------
@@ -616,7 +616,7 @@ ${sec(
   "user",
   "Conta",
   "Instagram e o link que você envia",
-  `<div class="opt"><div><div class="t">Conta do Instagram</div><div class="d">A conta pela qual o FewChat envia. Reconecte se o token expirar.</div></div><a href="/auth/start">Reconectar</a></div>
+  `<div class="opt"><div><div class="t">Conta do Instagram</div><div class="d">A conta pela qual o Ecoa envia. Reconecte se o token expirar.</div></div><a href="/auth/start">Reconectar</a></div>
   <label style="margin-top:14px">Seu link ({{SKOOL_LINK}} nas automações e nas respostas da IA)</label><input type="url" name="skool_link" value="${esc(c.skool_link)}" required>`,
 )}
 ${sec(
@@ -626,7 +626,7 @@ ${sec(
   opt(
     "track_links",
     "Rastrear cliques no link",
-    "Seu link sai como um link curto do FewChat, para você ver quem abriu. A prévia de link do Instagram não conta. A mensagem mostra o endereço do FewChat no lugar do verdadeiro.",
+    "Seu link sai como um link curto do Ecoa, para você ver quem abriu. A prévia de link do Instagram não conta. A mensagem mostra o endereço do Ecoa no lugar do verdadeiro.",
   ),
 )}
 </form>`,

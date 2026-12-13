@@ -6,6 +6,7 @@
 // change anything.
 
 import { esc, page, type Role } from "./admin";
+import { STAGE_NAME } from "./dashboard";
 import type { Broadcast } from "./broadcast";
 import { NEXT_POST, type Trigger } from "./comments";
 import * as db from "./db";
@@ -647,6 +648,7 @@ async function editorPage(env: Env, who: Role, t: Trigger & { draft: string | nu
     automations: autos.map((a) => ({ id: a.id, name: nameOf(a) })),
     tags: tags.map((r) => r.tag),
     stages: STAGES,
+    stageNames: STAGE_NAME, // labels only: the graph stores the ids
   };
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
   const body = `<style>${EDITOR_CSS}</style><div class="fe" id="fe"></div><script type="application/json" id="fe-data">${json}</script><script src="/admin/flows/editor.js"></script>`;
