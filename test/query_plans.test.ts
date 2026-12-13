@@ -10,6 +10,7 @@ import * as db from "../src/db";
 import { handleRead } from "../src/flows";
 import { graphStats } from "../src/graph";
 import { learnFromHandoffs } from "../src/learn";
+import { automationsBody } from "../src/admin_flows";
 import worker from "../src/index";
 import type { Env } from "../src/setter";
 
@@ -75,6 +76,14 @@ describe("hot queries stay on indexes", () => {
     const { d1, spy, sql } = recording();
     await db.recordEcho(spy, "1", "hey", "mid-1", NOW);
     expect(await problems(d1, sql)).toEqual([]);
+  });
+
+  it("the Automations list's 7-day numbers and linked posts", async () => {
+    const { d1, spy, sql } = recording();
+    await automationsBody(env(spy), new Request("https://x/admin/automations"), "admin", new Map(), NOW);
+    const added = sql.filter((s) => s.includes("s.created_at >= ?1") || s.includes("hub_post_automations") || s.includes("external_id IN"));
+    expect(added.length).toBe(3);
+    expect(await problems(d1, added)).toEqual([]);
   });
 
   it("broadcast audiences, from a list and from any automation", async () => {
