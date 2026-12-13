@@ -163,3 +163,12 @@ Model tiers: H = haiku, S = sonnet, O = opus. Each writer runs in its own worktr
 3. Media larger than the Worker body limit or in a format one network rejects: rejected at validation, before scheduling.
 4. Publishing to the DM account must not disturb FewChat: a post published by the Hub on the DM account is the same media FewChat's comment webhooks see; binding sets the trigger's `media_id` directly, so `lockNextPost` never claims a different post.
 5. Daylight/timezone: owner schedules in America/Sao_Paulo; stored UTC; calendar renders local time.
+
+## Status (2026-12-13)
+
+Phases 0 to 6 are in `hub`. Open:
+
+- No real post or automation has been run against Instagram, Facebook or LinkedIn yet: the tests mock them.
+- Task 5.1 (inbox account switcher) is not built: DMs run on one account (D1). Messenger was not evaluated.
+- The screen pass of 2026-12-13 did not report its differences from `DESIGN.md`; Ecoa screens were only checked empty in the preview (no hub sample data).
+- A third party removing the app leaves their Page tokens stored (sealed).
