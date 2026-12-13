@@ -171,7 +171,7 @@ Phases 0 to 6 are in `hub`. Open:
 - No real post or automation has been run against Instagram, Facebook or LinkedIn yet: the tests mock them.
 - Task 5.1 (inbox account switcher) is not built: DMs run on one account (D1). Messenger was not evaluated.
 - The screen pass against `DESIGN.md` (preview with hub sample data, 1280 and 375, light and dark) left these differences:
-  - Not built (features, not styling): brand switcher in the sidebar; "Personalizado" period; calendar drag and drop (with grip, drop zone and hint) and network toggles; composer "Publicar no ..." switches (accounts are checkboxes) and the pre-submit verification list (errors show after saving); "Conectar conta" in the Contas title bar (each brand card has its own connect buttons).
+  - The sidebar's brand switcher is hidden below 768 px, as `DESIGN.md` says (the chosen brand's name shows above the title), so on a phone only the Calendário can change brand. Calendar drag and drop needs a mouse; on touch and keyboard the date changes in the post's Editar.
   - Sidebar order and extra items (DMs, Contatos, IA, Marcas, Configurações) stay as FewChat grew them (a test fixes the order). On phones those five sit behind "Mais" in the bottom bar.
   - No loading skeletons: pages are server-rendered. Calendário, Criar post and Contas have no error state of their own and rely on the console's "busy" page.
   - "Limitado pela rede" gives a generic reason, with no number or window: only the account's status is stored.

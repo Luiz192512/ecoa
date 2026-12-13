@@ -6,7 +6,7 @@ import { getAccount, listAccounts, listWorkspaces, loadTokens, moveAccount } fro
 import { importKey } from "../crypto";
 import { adapters } from "../net";
 import type { OauthError } from "../oauth";
-import { glyph, HUB_CSS, LIMITED_REASON, NET } from "./compose";
+import { brandParam, glyph, HUB_CSS, LIMITED_REASON, NET } from "./compose";
 import type { AccountStatus, HubEnv, Network, SocialAccount, TokenSet, Workspace } from "../types";
 
 const PATH = "/admin/hub/accounts";
@@ -47,6 +47,12 @@ const CSS = `<style>
 .ac .act{flex:0 1 250px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .ac .act form{margin:0}
 .ac select{border-color:var(--edge)}
+.ac.new{position:relative}
+.ac.new>summary{list-style:none;cursor:pointer}.ac.new>summary::-webkit-details-marker{display:none}
+.ac.new>div{position:absolute;right:0;top:calc(100% + 6px);z-index:6;min-width:240px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:4px}
+.ac.new a{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:6px;color:var(--ink);font-size:14px}
+.ac.new p{margin:0;padding:8px 10px 2px;font-size:12px;font-weight:600;color:var(--mut)}
+@media (max-width:767px){.ac.new{position:static}.ac.new>div{left:16px;right:16px;top:100%}}
 .ac details summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:12px;font-weight:600;color:var(--mut)}
 .ac .alt{font-size:12px;display:inline-flex;align-items:center;min-height:32px;color:var(--pri)}
 </style>`;
@@ -112,7 +118,9 @@ export async function accountsPage(env: HubEnv, req: Request, who: Role): Promis
   const erro = Object.hasOwn(ERRO, q.get("erro") ?? "") ? ERRO[q.get("erro") as OauthError] : "";
   const notices =
     (/^\d{1,4}$/.test(ok) ? `<p class="msg ok" role="status">${Number(ok)} conta(s) conectada(s).</p>` : "") + (erro ? `<p class="msg bad" role="alert">${erro}</p>` : "");
-  const cards = spaces
+  const brand = brandParam(req);
+  const shown = spaces.some((w) => w.id === brand) ? spaces.filter((w) => w.id === brand) : spaces;
+  const cards = shown
     .map((w) => {
       const mine = accounts.filter((a) => a.workspaceId === w.id);
       const missing = edit ? NETS.filter((n) => !mine.some((a) => a.network === n)) : [];
@@ -122,7 +130,12 @@ ${mine.map((a) => accountRow(a, spaces, dm, edit, now)).join("")}${missing.map((
     })
     .join("");
   const intro = `<p class="intro">Cada conta pertence a uma marca. O acesso de cada rede vence de tempos em tempos; o Ecoa avisa aqui 7 dias antes de vencer. O LinkedIn conecta só o seu perfil pessoal e pede reconexão a cada 60 dias.</p>`;
-  return page("Contas", `${HUB_CSS}${CSS}<div class="hb ac">${notices}${intro}${cards}</div>`, who, env);
+  // DESIGN.md: "Conectar conta" in the title bar, a menu of network by brand.
+  const menu = shown
+    .map((w) => `${shown.length > 1 ? `<p>${esc(w.name)}</p>` : ""}${NETS.map((n) => `<a href="${esc(start(START[n], w.id))}">${glyph(n, true)}${NET[n]}<span class="sr"> em ${esc(w.name)}</span></a>`).join("")}`)
+    .join("");
+  const actions = edit ? `<div class="hb"><details class="ac new"><summary class="b pri">${icon("plus", 18, 2)}Conectar conta</summary><div>${menu}</div></details></div>` : "";
+  return page("Contas", `${HUB_CSS}${CSS}<div class="hb ac">${notices}${intro}${cards}</div>`, who, env, { actions });
 }
 
 // POST /admin/hub/accounts/:id/disconnect and /admin/hub/accounts/:id/move (form field workspace). Admin only (routes.ts).

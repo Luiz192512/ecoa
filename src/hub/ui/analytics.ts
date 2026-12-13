@@ -6,7 +6,7 @@ import { bestTimes, exportCsv, kpis, series, topPosts, type DayPoint } from "../
 import { dmMetrics, topAutomations } from "../engine";
 import type { HubEnv } from "../types";
 import { glyph, HUB_CSS, LIMITED_REASON, localParts, NET } from "./compose";
-import { DASH_CSS, dayLabel, delta, dmTiles, emptyState, errorCard, isNet, netColor, netName, num, parseRange, pct, period, qs, scope, segment, spanLabel, tile, topBars, type Period } from "./home";
+import { DASH_CSS, dayLabel, delta, dmTiles, emptyState, errorCard, isNet, netColor, netName, num, pct, periodForm, periodQuery, pickPeriod, qs, scope, segment, spanLabel, tile, topBars } from "./home";
 
 const PATH = "/admin/hub/analytics";
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -77,9 +77,9 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
   const db = env.DB;
   const url = new URL(req.url);
   const q = url.searchParams;
-  const range = parseRange(q.get("range"));
-  const p: Period = period(range, Date.now());
-  const { ws, space, accounts } = await scope(db, q);
+  const { p, error } = pickPeriod(q, Date.now());
+  const when = periodQuery(p);
+  const { ws, space, accounts } = await scope(db, req);
   const sel = accounts.find((a) => a.id === q.get("account"));
   const chosen = sel ? [sel] : accounts;
   const ids = chosen.map((a) => a.id);
@@ -90,18 +90,18 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
     return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="ecoa-analytics-${p.from}-${p.to}.csv"`, "Cache-Control": "no-store" } });
   }
 
-  const actions = `<div class="hb tbar">${segment(PATH, range, keep)}${
-    accounts.length ? `<a class="b" href="${esc(PATH + qs({ ...keep, range, format: "csv" }))}" download>${icon("down", 18, 2)}Exportar CSV</a>` : ""
+  const actions = `<div class="hb tbar">${segment(PATH, p, keep)}${
+    accounts.length ? `<a class="b" href="${esc(PATH + qs({ ...keep, ...when, format: "csv" }))}" download>${icon("down", 18, 2)}Exportar CSV</a>` : ""
   }</div>`;
   const css = HUB_CSS + DASH_CSS + CSS;
   if (!accounts.length) return page("Analytics", `${css}<div class="hb an">${emptyState(space, who)}</div>`, who, env, { actions });
 
   const tab = (href: string, on: boolean, inner: string) => `<a href="${esc(href)}"${on ? ' aria-current="page"' : ""}>${inner}</a>`;
-  const tabs = `<nav class="tabs" aria-label="Contas">${tab(PATH + qs({ ws, range }), !sel, "Todas as contas")}${accounts
+  const tabs = `<nav class="tabs" aria-label="Contas">${tab(PATH + qs({ ws, ...when }), !sel, "Todas as contas")}${accounts
     .map((a) => {
       const lim = a.network === "linkedin" || a.status === "limited";
       return tab(
-        PATH + qs({ ws, range, account: a.id }),
+        PATH + qs({ ws, ...when, account: a.id }),
         sel?.id === a.id,
         `${glyph(a.network)}${NET[a.network]} ${esc(a.name)}${lim ? `<span class="chp lim2" title="${a.network === "linkedin" ? "Sem métricas de perfil pessoal" : "A rede limita o que o Ecoa consegue ler"}">${icon("info", 14, 2.2)}Limitado pela rede</span>` : ""}`,
       );
@@ -175,5 +175,5 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
   }
 
   const noteHtml = notes.map((n) => `<p class="note">${icon("info", 16, 2)}<span>${n}</span></p>`).join("");
-  return page("Analytics", `${css}<div class="hb an">${tabs}${noteHtml}${main}</div>${CHART_JS}`, who, env, { actions });
+  return page("Analytics", `${css}<div class="hb an">${periodForm(PATH, p, error, keep)}${tabs}${noteHtml}${main}</div>${CHART_JS}`, who, env, { actions });
 }

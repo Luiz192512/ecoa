@@ -4,6 +4,7 @@
 import { automationsBody } from "./admin_flows";
 import * as db from "./db";
 import { fetchAccount, recentMedia, type Media } from "./meta";
+import { listWorkspaces } from "./hub/accounts";
 import { hasSession } from "./session";
 import type { Env } from "./setter";
 import { HEAD, icon, LOGO } from "./theme";
@@ -128,17 +129,27 @@ export async function page(active: Section, body: string, who: Role, env: Env, o
   const who2 = acct?.username
     ? `<a class="who" href="/admin/profile" title="@${esc(acct.username)}">${meAvatar(acct)}<span class="l">${esc(acct.name || acct.username)}<small>@${esc(acct.username)}</small></span></a>`
     : `<a class="who" href="${who === "admin" ? "/auth/start" : "/admin/profile"}">${meAvatar(null)}<span class="l">${who === "admin" ? "Conectar Instagram" : "Ecoa"}</span></a>`;
+  // DESIGN.md: the brand switcher. The choice is a cookie (HEAD's pickBrand / markBrand); the hub screens filter by it.
+  const spaces = await listWorkspaces(env.DB).catch(() => []);
+  const brand = (id: string, name: string, color: string) => {
+    const dot = /^#[0-9a-f]{6}$/i.test(color) ? color : "";
+    return `<button type="button" data-brand="${esc(id)}" data-color="${dot}" title="${esc(name)}" aria-pressed="${!id}" onclick="pickBrand(this.dataset.brand)"><i aria-hidden="true"${dot ? ` style="background:${dot}"` : ""}></i><span class="l">${esc(name)}</span></button>`;
+  };
+  const switcher = spaces.length
+    ? `<details class="bsw"><summary aria-label="Marca: Todas as marcas. Trocar de marca" title="Trocar de marca"><i aria-hidden="true"></i><span class="l">Todas as marcas</span><span class="l chv" aria-hidden="true">${icon("chevron", 16, 2)}</span></summary><div>${[brand("", "Todas as marcas", ""), ...spaces.map((w) => brand(w.id, w.name, w.color))].join("")}</div></details>`
+    : "";
   const key = active.toLowerCase();
   const title = opts.title ?? TITLE[active];
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)} · Ecoa</title>${HEAD}</head><body class="p-${key}">
 <aside class="side" aria-label="Navegação principal"><a class="brand" href="/admin/hub"><span class="logo" aria-hidden="true">${LOGO}</span><span class="l">Ecoa</span></a>
+${switcher}
 ${who2}
 <nav>${nav}${more}</nav><div class="gap"></div>
 <div class="fold"><button type="button" onclick="foldNav(this)" aria-label="Recolher navegação" aria-expanded="true" title="Recolher">${icon("fold", 20, 1.8)}</button></div>
 <div class="foot"><a class="nv${active === "Profile" ? " on" : ""}" href="/admin/profile" title="Meu perfil">${meAvatar(acct)}<span class="l">Meu perfil</span></a>
 <button type="button" class="nv" onclick="flipTheme()" title="Alternar entre claro e escuro" aria-label="Alternar entre claro e escuro"><span class="th-d">${icon("moon", 24, 1.7)}<span class="l">Modo escuro</span></span><span class="th-l">${icon("sun", 24, 1.7)}<span class="l">Modo claro</span></span></button></div></aside>
-<main class="m-${key}"><header class="tb"><h1>${esc(title)}</h1><div class="tb-r">${opts.actions ?? ""}<a class="me" href="/admin/profile" aria-label="Meu perfil">${meAvatar(acct)}</a></div></header>
+<main class="m-${key}"><header class="tb"><span class="tbb"></span><h1>${esc(title)}</h1><div class="tb-r">${opts.actions ?? ""}<a class="me" href="/admin/profile" aria-label="Meu perfil">${meAvatar(acct)}</a></div></header>
 <div class="wrap">
 ${body}
 </div></main></body></html>`;

@@ -7,8 +7,8 @@ import { kpis, series, type DayPoint, type KpisWithDelta } from "../analytics";
 import { dmMetrics, topAutomations, type TopAutomation } from "../engine";
 import { listPosts, type PostView } from "../publish";
 import { NETWORKS, type DmMetrics, type HubEnv, type Network, type SocialAccount, type Workspace } from "../types";
-import { calendarRange, postTitle } from "./calendar";
-import { fmtWhen, glyph, HUB_CSS, LIMITED_REASON, localParts, NET, pill, POST_STATUS, zonedUtc } from "./compose";
+import { calendarRange, postTitle, validDay } from "./calendar";
+import { brandParam, fmtWhen, glyph, HUB_CSS, LIMITED_REASON, localParts, NET, pill, POST_STATUS, zonedUtc } from "./compose";
 
 const PATH = "/admin/hub";
 const DAY = 86_400_000;
@@ -18,8 +18,10 @@ const MINUS = "−"; // DESIGN.md: negative deltas use the minus sign
 // --- Period: whole Brasília days ending today, and the same number of days just before.
 
 export const RANGES = { "7d": 7, "30d": 30, "90d": 90 } as const;
-export type HubRange = keyof typeof RANGES;
-export const parseRange = (s: string | null): HubRange => (s && Object.hasOwn(RANGES, s) ? (s as HubRange) : "30d");
+export type PresetRange = keyof typeof RANGES;
+export type HubRange = PresetRange | "custom";
+export const parseRange = (s: string | null): PresetRange => (s && Object.hasOwn(RANGES, s) ? (s as PresetRange) : "30d");
+const MAX_CUSTOM_DAYS = 366;
 
 export interface Period {
   range: HubRange;
@@ -35,10 +37,30 @@ export interface Period {
 
 export const addDays = (d: string, n: number) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) + n * DAY).toISOString().slice(0, 10);
 
-export function period(range: HubRange, now: number): Period {
-  const days = RANGES[range];
+export function period(range: PresetRange, now: number): Period {
   const to = localParts(now).date;
-  const from = addDays(to, 1 - days);
+  return span(range, addDays(to, 1 - RANGES[range]), to);
+}
+
+// The period of a request: a preset, or ?range=custom&from=&to= (whole Brasília days, up to today). Dates that make no
+// sense keep the last 30 days on screen and say why.
+export function pickPeriod(q: URLSearchParams, now: number): { p: Period; error: string } {
+  if (q.get("range") !== "custom") return { p: period(parseRange(q.get("range")), now), error: "" };
+  const today = localParts(now).date;
+  const fallback = span("custom", addDays(today, -29), today);
+  const from = q.get("from"), to = q.get("to");
+  if (!from && !to) return { p: fallback, error: "" };
+  if (!validDay(from) || !validDay(to)) return { p: fallback, error: "Preencha as duas datas." };
+  const error = from > to ? "A data inicial precisa ser antes da final." : to > today ? "A data final não pode passar de hoje." : dayCount(from, to) > MAX_CUSTOM_DAYS ? "Escolha um período de até 12 meses." : "";
+  return { p: error ? fallback : span("custom", from, to), error };
+}
+
+const dayCount = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1;
+// What a link needs to keep the same period.
+export const periodQuery = (p: Period): Record<string, string> => (p.range === "custom" ? { range: p.range, from: p.from, to: p.to } : { range: p.range });
+
+function span(range: HubRange, from: string, to: string): Period {
+  const days = dayCount(from, to);
   const prevFrom = addDays(from, -days);
   return { range, days, from, to, prevFrom, prevTo: addDays(from, -1), fromMs: zonedUtc(from, "00:00"), toMs: zonedUtc(addDays(to, 1), "00:00"), prevFromMs: zonedUtc(prevFrom, "00:00") };
 }
@@ -92,16 +114,31 @@ export const qs = (o: Record<string, string>) => {
   return s ? `?${s}` : "";
 };
 
-export function segment(path: string, r: HubRange, extra: Record<string, string>): string {
-  return `<div class="seg" role="group" aria-label="Período">${(Object.keys(RANGES) as HubRange[])
-    .map((k) => `<a href="${esc(path + qs({ ...extra, range: k }))}"${k === r ? ' class="on" aria-current="true"' : ""}>${RANGES[k]} dias</a>`)
-    .join("")}</div>`;
+export function segment(path: string, p: Period, extra: Record<string, string>): string {
+  const item = (on: boolean, query: Record<string, string>, label: string) => `<a href="${esc(path + qs({ ...extra, ...query }))}"${on ? ' class="on" aria-current="true"' : ""}>${label}</a>`;
+  const presets = (Object.keys(RANGES) as PresetRange[]).map((k) => item(k === p.range, { range: k }, `${RANGES[k]} dias`)).join("");
+  return `<div class="seg" role="group" aria-label="Período">${presets}${item(p.range === "custom", { range: "custom", from: p.from, to: p.to }, "Personalizado")}</div>`;
 }
 
-// The brand in ?ws (only one that exists) and its accounts; no brand = every account.
-export async function scope(db: D1Database, q: URLSearchParams): Promise<{ ws: string; space: Workspace | undefined; accounts: SocialAccount[] }> {
+// The from and to fields, under the title bar while "Personalizado" is on. A plain GET form.
+export function periodForm(path: string, p: Period, error: string, extra: Record<string, string>): string {
+  if (p.range !== "custom") return "";
+  const hidden = Object.entries({ ...extra, range: "custom" })
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`)
+    .join("");
+  const today = localParts(Date.now()).date;
+  const field = (name: "from" | "to", label: string) => `<div><label for="per-${name}">${label}</label><input id="per-${name}" type="date" name="${name}" value="${p[name]}" max="${today}" required></div>`;
+  return `<form class="card per" method="get" action="${path}" aria-label="Período personalizado">${hidden}${field("from", "De")}${field("to", "Até")}<button type="submit" class="b pri">Aplicar</button>${
+    error ? `<p class="ferr" role="alert">${error} Mostrando os últimos 30 dias.</p>` : ""
+  }</form>`;
+}
+
+// The brand in view (only one that exists) and its accounts; no brand = every account.
+export async function scope(db: D1Database, req: Request): Promise<{ ws: string; space: Workspace | undefined; accounts: SocialAccount[] }> {
   const spaces = await listWorkspaces(db);
-  const space = spaces.find((w) => w.id === q.get("ws"));
+  const id = brandParam(req);
+  const space = spaces.find((w) => w.id === id);
   return { ws: space?.id ?? "", space, accounts: await listAccounts(db, space?.id) };
 }
 
@@ -137,6 +174,7 @@ export const DASH_CSS = `<style>
 .hb{--ig:#b4237a;--fb:#1b5fd1;--li:#0f766e;--prev:#8a8a8a;--up:#1a7f37;--down:#c62828}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hb{--ig:#f472b6;--fb:#7aa7ff;--li:#2dd4bf;--prev:#8c8c8c;--up:#4ac26b;--down:#ff6b6b}}
 :root[data-theme=dark] .hb{--ig:#f472b6;--fb:#7aa7ff;--li:#2dd4bf;--prev:#8c8c8c;--up:#4ac26b;--down:#ff6b6b}
+.hb .per{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.hb .per input{margin:0}.hb .per .ferr{flex:1 1 100%}
 .hb .seg{border-color:var(--edge)}.hb .seg a{display:inline-flex;align-items:center;min-height:42px;text-decoration:none}
 .hb .seg a[aria-current]{background:var(--soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--pri)}
 .hb .tbar,.hb.tbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -218,13 +256,12 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
   const db = env.DB;
   const url = new URL(req.url);
   const q = url.searchParams;
-  const range = parseRange(q.get("range"));
   const now = Date.now();
-  const p = period(range, now);
-  const { ws, space, accounts } = await scope(db, q);
+  const { p, error } = pickPeriod(q, now);
+  const { ws, space, accounts } = await scope(db, req);
   const edit = who === "admin";
   const keep = { ws };
-  const actions = `<div class="hb tbar">${segment(PATH, range, keep)}${edit ? `<a class="b pri" href="/admin/hub/compose${qs(keep)}">${icon("plus", 18, 2)}Criar post</a>` : ""}</div>`;
+  const actions = `<div class="hb tbar">${segment(PATH, p, keep)}${edit ? `<a class="b pri" href="/admin/hub/compose${qs(keep)}">${icon("plus", 18, 2)}Criar post</a>` : ""}</div>`;
   const css = HUB_CSS + DASH_CSS;
   if (!accounts.length) return page("Inicio", `${css}<div class="hb">${emptyState(space, who)}</div>`, who, env, { actions });
 
@@ -320,6 +357,6 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
       : `<p class="sub">Nada agendado para os próximos 15 dias.</p>`
   }<p class="more"><a href="/admin/hub/calendar${qs(keep)}">Ver tudo no calendário</a></p></section>`;
 
-  const body = `${css}<div class="hb">${attention}${weekBand}<div class="row2"><section class="card" style="flex:2 1 600px" aria-labelledby="h-perf"><div class="ph"><h2 id="h-perf">Desempenho por rede</h2><span>${spanLabel(p)}</span></div>${perf}</section>${dm}</div>${nextCard}</div>`;
+  const body = `${css}<div class="hb">${periodForm(PATH, p, error, keep)}${attention}${weekBand}<div class="row2"><section class="card" style="flex:2 1 600px" aria-labelledby="h-perf"><div class="ph"><h2 id="h-perf">Desempenho por rede</h2><span>${spanLabel(p)}</span></div>${perf}</section>${dm}</div>${nextCard}</div>`;
   return page("Inicio", body, who, env, { actions });
 }
