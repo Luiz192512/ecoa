@@ -3,7 +3,7 @@ import { makeD1 } from "./d1shim";
 
 import * as db from "../src/db";
 import { homeWindow } from "../src/home";
-import { bindAutomation, dmMetrics } from "../src/hub/engine";
+import { bindAutomation, dmMetrics, topAutomations } from "../src/hub/engine";
 import worker from "../src/index";
 import type { Env } from "../src/setter";
 
@@ -140,5 +140,17 @@ describe("hub engine: bindAutomation only binds what lockNextPost would", () => 
     await expect(bindAutomation(D, 8, "1789")).rejects.toThrow(/not a live comment automation/);
     const { results } = await D.prepare(`SELECT media_id FROM triggers WHERE id IN (7, 8)`).all<{ media_id: string }>();
     expect(results.map((r) => r.media_id)).toEqual(["next", "next"]);
+  });
+});
+
+describe("topAutomations", () => {
+  it("names each automation with the people it sent to in the range", async () => {
+    const env = makeEnv(), now = Date.now();
+    await seed(env, now);
+    const [top] = await topAutomations(env.DB, now - 7 * DAY, now);
+    expect(top.name).toBe("Free guide");
+    expect(top.people).toBeGreaterThan(0);
+    expect(top.tapped).toBeLessThanOrEqual(top.people);
+    expect(await topAutomations(env.DB, now + DAY, now + 2 * DAY)).toEqual([]);
   });
 });

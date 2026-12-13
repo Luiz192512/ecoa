@@ -170,5 +170,12 @@ Phases 0 to 6 are in `hub`. Open:
 
 - No real post or automation has been run against Instagram, Facebook or LinkedIn yet: the tests mock them.
 - Task 5.1 (inbox account switcher) is not built: DMs run on one account (D1). Messenger was not evaluated.
-- The screen pass of 2026-12-13 did not report its differences from `DESIGN.md`; Ecoa screens were only checked empty in the preview (no hub sample data).
+- The screen pass against `DESIGN.md` (preview with hub sample data, 1280 and 375, light and dark) left these differences:
+  - Not built (features, not styling): brand switcher in the sidebar; "Personalizado" period; calendar drag and drop (with grip, drop zone and hint) and network toggles; composer "Publicar no ..." switches (accounts are checkboxes) and the pre-submit verification list (errors show after saving); "Conectar conta" in the Contas title bar (each brand card has its own connect buttons).
+  - Sidebar order and extra items (DMs, Contatos, IA, Marcas, Configurações) stay as FewChat grew them (a test fixes the order). On phones those five sit behind "Mais" in the bottom bar.
+  - No loading skeletons: pages are server-rendered. Calendário, Criar post and Contas have no error state of their own and rely on the console's "busy" page.
+  - "Limitado pela rede" gives a generic reason, with no number or window: only the account's status is stored.
+  - The calendar's "+" per day is 24 px (the grid cell has no room for 44; "Criar post" does the same, without the date).
+  - At 1280 the Início network table and the Analytics heatmap scroll sideways inside their cards; the heatmap's best times are also written under it.
+  - Body line height is 20 px only on hub screens; the FewChat screens keep 18 px. FewChat screens (Caixa de entrada, Automações) were not compared with their specs.
 - A third party removing the app leaves their Page tokens stored (sealed).

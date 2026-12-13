@@ -120,6 +120,11 @@ export async function page(active: Section, body: string, who: Role, env: Env, o
   const nav = NAV.filter(([n]) => who === "admin" || n !== "Settings")
     .map(([n, label, href, ic]) => `<a class="nv${n === active ? " on" : ""}" href="${href}" title="${label}"${n === active ? ' aria-current="page"' : ""}>${icon(ic, 24, 1.7)}<span class="l">${label}</span></a>`)
     .join("");
+  // DESIGN.md: the phone bar has room for the main destinations; theme.ts hides these from it and shows them here.
+  const extra = NAV.filter(([n]) => ["Dashboard", "Contacts", "AI", "Marcas", "Settings"].includes(n) && (who === "admin" || n !== "Settings"));
+  const more = `<details class="navx"><summary class="nv${extra.some(([n]) => n === active) ? " on" : ""}" aria-label="Mais páginas">${icon("more", 24, 2.6)}</summary><div>${extra
+    .map(([n, label, href, ic]) => `<a href="${href}"${n === active ? ' aria-current="page"' : ""}>${icon(ic, 20, 1.7)}${label}</a>`)
+    .join("")}</div></details>`;
   const who2 = acct?.username
     ? `<a class="who" href="/admin/profile" title="@${esc(acct.username)}">${meAvatar(acct)}<span class="l">${esc(acct.name || acct.username)}<small>@${esc(acct.username)}</small></span></a>`
     : `<a class="who" href="${who === "admin" ? "/auth/start" : "/admin/profile"}">${meAvatar(null)}<span class="l">${who === "admin" ? "Conectar Instagram" : "Ecoa"}</span></a>`;
@@ -129,7 +134,7 @@ export async function page(active: Section, body: string, who: Role, env: Env, o
 <title>${esc(title)} · Ecoa</title>${HEAD}</head><body class="p-${key}">
 <aside class="side" aria-label="Navegação principal"><a class="brand" href="/admin/hub"><span class="logo" aria-hidden="true">${LOGO}</span><span class="l">Ecoa</span></a>
 ${who2}
-<nav>${nav}</nav><div class="gap"></div>
+<nav>${nav}${more}</nav><div class="gap"></div>
 <div class="fold"><button type="button" onclick="foldNav(this)" aria-label="Recolher navegação" aria-expanded="true" title="Recolher">${icon("fold", 20, 1.8)}</button></div>
 <div class="foot"><a class="nv${active === "Profile" ? " on" : ""}" href="/admin/profile" title="Meu perfil">${meAvatar(acct)}<span class="l">Meu perfil</span></a>
 <button type="button" class="nv" onclick="flipTheme()" title="Alternar entre claro e escuro" aria-label="Alternar entre claro e escuro"><span class="th-d">${icon("moon", 24, 1.7)}<span class="l">Modo escuro</span></span><span class="th-l">${icon("sun", 24, 1.7)}<span class="l">Modo claro</span></span></button></div></aside>

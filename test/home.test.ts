@@ -134,6 +134,13 @@ describe("charts", () => {
     expect([0, 3, 4, 7, 19, 40, 95, 101, 1234].map((v) => niceStep(v))).toEqual([1, 1, 1, 2, 5, 10, 25, 50, 500]);
   });
 
+  it("leaves a gap for a day with no data, and dashes the dashed series", () => {
+    const svg = lineChart([{ name: "a", color: "red", values: [4, null, 4, 4], dashed: true }], ["1", "2", "3", "4"], { label: "x", empty: "no" });
+    expect(svg.match(/<polyline/g)).toHaveLength(2);
+    expect(svg).toContain('points="0,0 0,0"'); // the lone day before the gap is a dot
+    expect(svg).toContain('stroke-dasharray="5 4"');
+  });
+
   it("draws every series, labels the axes, and says so when there's nothing", () => {
     const svg = lineChart(
       [

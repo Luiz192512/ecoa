@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 
 vi.mock("../src/hub/analytics", () => ({ kpis: vi.fn(), series: vi.fn(), topPosts: vi.fn(), bestTimes: vi.fn(), exportCsv: vi.fn() }));
-vi.mock("../src/hub/engine", () => ({ dmMetrics: vi.fn() }));
+vi.mock("../src/hub/engine", () => ({ dmMetrics: vi.fn(), topAutomations: vi.fn(async () => []) }));
 vi.mock("../src/hub/publish", () => ({ getPost: vi.fn(), savePost: vi.fn(), listPosts: vi.fn(async () => []), cancelPost: vi.fn(), retryVariant: vi.fn() }));
 
 import { ensureDmAccount, saveAccount, saveWorkspace } from "../src/hub/accounts";

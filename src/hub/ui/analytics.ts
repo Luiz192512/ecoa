@@ -3,10 +3,10 @@ import { esc, page, type Role } from "../../admin";
 import { CHART_JS, lineChart } from "../../charts";
 import { icon } from "../../theme";
 import { bestTimes, exportCsv, kpis, series, topPosts, type DayPoint } from "../analytics";
-import { dmMetrics } from "../engine";
+import { dmMetrics, topAutomations } from "../engine";
 import type { HubEnv } from "../types";
-import { glyph, HUB_CSS, localParts, NET } from "./compose";
-import { DASH_CSS, dayLabel, delta, dmTiles, emptyState, errorCard, isNet, netColor, netName, num, parseRange, pct, period, qs, scope, segment, spanLabel, tile, type Period } from "./home";
+import { glyph, HUB_CSS, LIMITED_REASON, localParts, NET } from "./compose";
+import { DASH_CSS, dayLabel, delta, dmTiles, emptyState, errorCard, isNet, netColor, netName, num, parseRange, pct, period, qs, scope, segment, spanLabel, tile, topBars, type Period } from "./home";
 
 const PATH = "/admin/hub/analytics";
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -25,6 +25,8 @@ const CSS = `<style>
 .an .hm td span{display:grid;place-items:center;min-width:36px;height:32px;border-radius:6px;font-variant-numeric:tabular-nums;color:var(--ink)}
 .an .hm td span.top{box-shadow:inset 0 0 0 2px var(--ink);font-weight:700}
 .an .lc{min-height:220px}
+.an .lc-plot line:last-of-type{stroke:var(--edge)}
+.an .ht a{display:inline-flex;align-items:center;min-height:32px}
 </style>`;
 
 // Rising, falling or flat, from the first and last day with data: the chart's accessible sentence.
@@ -111,6 +113,8 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
   if (chosen.some((a) => a.network === "instagram"))
     notes.push(`O Instagram trocou "Impressões" por "Visualizações" na API. Antes de abril de 2025, a comparação usa impressões e pode variar um pouco.`);
 
+  for (const a of chosen.filter((x) => x.status === "limited")) notes.push(`<b>${NET[a.network]} ${esc(a.name)}: limitado pela rede.</b> ${LIMITED_REASON}`);
+
   let main: string;
   try {
     const k = await kpis(db, ids, p.from, p.to);
@@ -130,14 +134,13 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
     ].join("")}</div>`;
 
     const color = sel ? netColor(sel.network) : "var(--pri)";
-    // shortcut: lineChart draws a missing day as 0, not a gap; a gap-aware lineChart in src/charts.ts would fix it.
     const chart = lineChart(
       [
-        { name: "Período anterior", color: "var(--prev)", values: prev.map((d) => d.reach ?? 0) },
-        { name: "Este período", color, values: cur.map((d) => d.reach ?? 0) },
+        { name: "Período anterior", color: "var(--prev)", values: prev.map((d) => d.reach), dashed: true },
+        { name: "Este período", color, values: cur.map((d) => d.reach), width: 2.5 },
       ],
       cur.map((d) => dayLabel(d.day)),
-      { label: `Alcance diário de ${dayLabel(p.from)} a ${dayLabel(p.to)}, ${trend(cur)}; período anterior em cinza`, empty: "Ainda não há alcance registrado neste período." },
+      { label: `Alcance diário de ${dayLabel(p.from)} a ${dayLabel(p.to)}, ${trend(cur)}; período anterior tracejado`, empty: "Ainda não há alcance registrado neste período." },
     );
     const reachCard = `<section class="card" style="flex:2 1 560px" aria-labelledby="h-reach"><div class="ph"><h2 id="h-reach">Alcance por dia</h2><span>${spanLabel(p)}</span></div>${chart}<div class="lgd2"><span><i style="border-color:${color}"></i>Este período</span><span><i class="pv"></i>Período anterior</span></div></section>`;
     const heatCard = `<section class="card" style="flex:1 1 360px" aria-labelledby="h-heat"><div class="ph"><h2 id="h-heat">Melhor horário para postar</h2><span>Engajamentos médios por post, horário de Brasília</span></div>${heatmap(grid)}</section>`;
@@ -147,10 +150,10 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
         const link = t.url && /^https:\/\//.test(t.url) ? `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Abrir<span class="sr"> o post no ${esc(netName(t.network))} (abre em outra aba)</span></a>` : "";
         const line = (t.caption.split("\n").map((l) => l.trim()).find(Boolean) ?? "").slice(0, 80);
         const d = localParts(t.publishedAt).date;
-        return `<tr><td>${line ? `<span class="clip">${esc(line)}</span>` : '<span class="sub">Sem legenda</span>'}</td><td><span class="nw">${isNet(t.network) ? glyph(t.network) : ""}${esc(netName(t.network))}</span></td><td class="n">${dayLabel(d)} ${d.slice(0, 4)}</td><td class="n">${num(t.views)}</td><td class="n">${num(t.reach)}</td><td class="n">${num(t.engagements)}</td><td>${link}</td></tr>`;
+        return `<tr><td>${line ? `<span class="clip">${esc(line)}</span>` : '<span class="sub">Sem legenda</span>'}</td><td><span class="nw">${isNet(t.network) ? glyph(t.network) : ""}${esc(netName(t.network))}</span></td><td class="n">${dayLabel(d)} ${d.slice(0, 4)}</td>${[t.views, t.reach, t.engagements].map((v) => `<td class="n">${num(t.network === "linkedin" ? null : v)}</td>`).join("")}<td>${link}</td></tr>`;
       })
       .join("");
-    const topCard = `<section class="card" style="flex:2 1 560px" aria-labelledby="h-top"><div class="ph"><h2 id="h-top">Posts com mais alcance</h2><span>No período</span></div>${
+    const topCard = `<section class="card" style="flex:2 1 560px" aria-labelledby="h-top"><div class="ph"><h2 id="h-top">Posts com mais engajamento</h2><span>No período</span></div>${
       topRows
         ? `<div class="box"><table class="ht" style="min-width:720px"><thead><tr><th scope="col">Post</th><th scope="col">Rede</th><th scope="col">Data</th><th scope="col">Visualizações</th><th scope="col">Alcance</th><th scope="col">Engajamentos</th><th scope="col"><span class="sr">Link</span></th></tr></thead><tbody>${topRows}</tbody></table></div>`
         : `<p class="sub">Nenhum post publicado no período.</p>`
@@ -163,7 +166,7 @@ export async function analyticsPage(env: HubEnv, req: Request, who: Role): Promi
         await dmMetrics(db, p.fromMs, p.toMs),
         await dmMetrics(db, p.prevFromMs, p.fromMs),
         true,
-      )}<p class="more"><a href="/admin/dashboard">Ver tudo<span class="sr"> sobre mensagens diretas</span></a></p></section>`;
+      )}${topBars(await topAutomations(db, p.fromMs, p.toMs))}<p class="more"><a href="/admin/dashboard">Ver tudo<span class="sr"> sobre mensagens diretas</span></a></p></section>`;
 
     main = `${band}<div class="row2">${reachCard}${heatCard}</div><div class="row2">${topCard}${dm}</div>`;
   } catch (e) {

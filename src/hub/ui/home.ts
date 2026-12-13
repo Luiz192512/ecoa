@@ -4,11 +4,11 @@ import { esc, page, type Role } from "../../admin";
 import { icon } from "../../theme";
 import { listAccounts, listWorkspaces } from "../accounts";
 import { kpis, series, type DayPoint, type KpisWithDelta } from "../analytics";
-import { dmMetrics } from "../engine";
+import { dmMetrics, topAutomations, type TopAutomation } from "../engine";
 import { listPosts, type PostView } from "../publish";
 import { NETWORKS, type DmMetrics, type HubEnv, type Network, type SocialAccount, type Workspace } from "../types";
 import { calendarRange, postTitle } from "./calendar";
-import { fmtWhen, glyph, HUB_CSS, localParts, NET, pill, POST_STATUS, zonedUtc } from "./compose";
+import { fmtWhen, glyph, HUB_CSS, LIMITED_REASON, localParts, NET, pill, POST_STATUS, zonedUtc } from "./compose";
 
 const PATH = "/admin/hub";
 const DAY = 86_400_000;
@@ -121,7 +121,16 @@ export function dmTiles(now: DmMetrics, prev: DmMetrics | null, full: boolean): 
     tile("Cliques (CTR)", pct(now.ctr), delta(now.ctr, prev?.ctr ?? null, "rate")),
   ];
   if (full) tiles.push(tile("Novos contatos", num(now.newContacts), delta(now.newContacts, prev?.newContacts ?? null, "count")));
-  return `<div class="stats">${tiles.join("")}</div>`;
+  return `<div class="stats${full ? " four" : ""}">${tiles.join("")}</div>`;
+}
+
+// The automations that sent to the most people, bars relative to the first.
+export function topBars(rows: TopAutomation[]): string {
+  if (!rows.length) return "";
+  const max = rows[0].people || 1;
+  return `<h3>Automações que mais enviaram</h3>${rows
+    .map((r) => `<div class="fb"><div class="fb-l">${esc(r.name)}</div><div class="fb-n"><b>${num(r.people)}</b>DMs, ${pct(r.people ? r.tapped / r.people : 0)} de cliques</div><div class="fb-t" aria-hidden="true"><i style="width:${Math.round((r.people / max) * 100)}%"></i></div></div>`)
+    .join("")}`;
 }
 
 export const DASH_CSS = `<style>
@@ -130,13 +139,17 @@ export const DASH_CSS = `<style>
 :root[data-theme=dark] .hb{--ig:#f472b6;--fb:#7aa7ff;--li:#2dd4bf;--prev:#8c8c8c;--up:#4ac26b;--down:#ff6b6b}
 .hb .seg{border-color:var(--edge)}.hb .seg a{display:inline-flex;align-items:center;min-height:42px;text-decoration:none}
 .hb .seg a[aria-current]{background:var(--soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--pri)}
-.hb .tbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hb .tbar,.hb.tbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .hb .row2{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 16px;align-items:flex-start}
 .hb .row2>.card{margin:0;min-width:0}
 .hb .ph{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin:0 0 14px}
 .hb .ph span{font-size:12px;color:var(--mut)}
 .hb .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .hb .card .stats{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));margin:0 0 12px}
+.hb .card .stats.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hb .card h3{font-size:14px;line-height:20px;font-weight:600;margin:0 0 8px}
+.hb .more a{display:inline-flex;align-items:center;min-height:32px}
+.hb .ht a.clip{line-height:32px;margin:-6px 0}
 .hb .card .stat{padding:10px 12px}.hb .card .stat b{font-size:20px;line-height:26px;font-weight:700}
 .hb .dl{display:block;font-size:12px;font-weight:600;line-height:16px;white-space:nowrap;color:var(--mut)}
 .hb .dl.up{color:var(--up)}.hb .dl.dn{color:var(--down)}
@@ -158,8 +171,6 @@ export const DASH_CSS = `<style>
 .hb .att>div+div{border-top:1px solid var(--line)}
 .hb .att .why{flex:1 1 260px;min-width:0;font-size:13px;color:var(--mut)}
 .hb .att .why,.hb .ferr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.hb .chp{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
-.hb .chp.bad{color:var(--down)}.hb .chp.lim2{color:var(--warn)}
 .hb .week{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 16px;color:var(--mut)}
 .hb .week b{color:var(--ink)}.hb .week .f b{color:var(--down)}
 .hb .lgd2{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;color:var(--mut)}
@@ -172,7 +183,6 @@ export const DASH_CSS = `<style>
 // --- Início
 
 const DOWN_REASON = "O acesso expirou ou foi revogado. Reconecte para voltar a publicar.";
-const LIMITED_REASON = "A rede limita o que o Ecoa consegue ler desta conta. Os números podem chegar com atraso.";
 const LINKEDIN = "O LinkedIn não dá métricas de perfil pessoal";
 const ATT_FAILED = 5; // failed posts listed in the attention strip; the calendar has the rest
 
@@ -231,7 +241,7 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
   const att: string[] = [];
   for (const a of accounts.filter((x) => x.status !== "ok")) {
     const bad = a.status === "reconnect";
-    const chip = bad ? `<span class="chp bad">${icon("info", 14, 2.2)}Reconectar</span>` : `<span class="chp lim2" title="${LIMITED_REASON}">${icon("info", 14, 2.2)}Limitado pela rede</span>`;
+    const chip = bad ? `<span class="chp bad">${icon("alert", 14, 2.2)}Reconectar</span>` : `<span class="chp lim2" title="${LIMITED_REASON}">${icon("info", 14, 2.2)}Limitado pela rede</span>`;
     const act = bad && edit && !a.dmEngine ? `<a class="b pri" href="/admin/hub/oauth/${a.network}/start?workspace=${esc(encodeURIComponent(a.workspaceId))}">Reconectar conta</a>` : "";
     att.push(`<div>${glyph(a.network)}<b>${accLabel(a)}</b>${chip}<span class="why">${bad ? (a.dmEngine ? "Reconecte a conta de DMs em Configurações." : DOWN_REASON) : LIMITED_REASON}</span>${act}</div>`);
   }
@@ -275,7 +285,7 @@ export async function homePage(env: HubEnv, req: Request, who: Role): Promise<Re
   if (dmAcc) {
     let inner: string;
     try {
-      inner = dmTiles(await dmMetrics(db, p.fromMs, p.toMs), await dmMetrics(db, p.prevFromMs, p.fromMs), false);
+      inner = dmTiles(await dmMetrics(db, p.fromMs, p.toMs), await dmMetrics(db, p.prevFromMs, p.fromMs), false) + topBars(await topAutomations(db, p.fromMs, p.toMs));
     } catch (e) {
       console.log("hub home dm", String(e).slice(0, 200));
       inner = `<p class="ferr" role="alert">Não deu para buscar as mensagens agora. Tente de novo em alguns minutos.</p>`;
