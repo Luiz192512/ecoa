@@ -1,142 +1,192 @@
-# SETUP.md: from this folder to a live FewChat
+# SETUP.md: desta pasta até o Ecoa no ar
 
-**If you're a person:** you don't need this page. Run `npm run setup` and follow it. The README has the short version.
+O Ecoa publica no Instagram, em Páginas do Facebook e no seu perfil do LinkedIn, mostra os números de cada conta e responde DMs de uma conta do Instagram. Ele roda na sua conta da Cloudflare.
 
-**If you're Claude (or another coding agent):** the user said "set this up". This page is your runbook. Assume they have never used a terminal: explain each step in a sentence of plain words before you do it, do everything you can yourself, and only hand them what needs their hands (signing in, codes and terms Meta asks them for, pasting a secret into `.env`, approving access to their account). With a browser tool you do Meta's dashboard clicks too (section 3). One thing at a time. Tick steps off in chat as they land.
+**Se você é uma pessoa:** rode `npm run setup` e siga o que aparecer. Depois faça as seções 6 a 9 desta página (publicação e redes).
 
-## Rules
+**Se você é o Claude (ou outro agente de código):** a pessoa disse "configure isso". Esta página é o seu roteiro. Considere que ela nunca usou um terminal: explique cada passo em uma frase simples antes de fazer, faça tudo o que puder sozinho e entregue a ela só o que precisa das mãos dela (entrar em contas, códigos e termos, colar segredo no `.env`, liberar acesso à conta). Uma coisa de cada vez.
 
-- **`npm run setup` does the work.** Don't run wrangler commands by hand, don't edit `wrangler.jsonc` or `src/brand.ts` (they are built from `templates/` and `fewchat.config.json`), and don't re-implement its steps. If it stops, it says why and what to do; fix that and run it again. It always continues where it left off.
-- **Secrets never go in chat.** The user pastes them into `.env` themselves. Never `cat .env`, never read `MY-SETUP.md` aloud (it holds their console password): tell the user to open it.
-- **Never use `--replace`** unless the user says the existing Worker is an old FewChat of theirs.
-- You can't answer the script's questions as it runs, so pass the answers as flags (below). Run by an agent, it never asks: it pauses, prints what it needs, and exits.
+## Regras
 
-## 0. Before you start
+- **Quem faz o trabalho é o `npm run setup`.** Não rode comandos do wrangler à mão, não edite `wrangler.jsonc` nem `src/brand.ts` (eles são gerados de `templates/` e `fewchat.config.json`) e não refaça os passos dele. Se ele parar, diz o motivo e o que fazer: resolva e rode de novo. Ele sempre continua de onde parou.
+- **Segredo nunca vai para o chat.** A pessoa cola no `.env`. Nunca mostre o conteúdo do `.env` nem do `MY-SETUP.md`.
+- **Nunca use `--replace`** sem a pessoa dizer que o Worker existente é uma instalação antiga dela.
+- Agente não responde às perguntas do script enquanto ele roda: passe as respostas como opções (abaixo). Rodado por um agente, o script pausa, mostra o que precisa e sai.
+- Os arquivos e recursos continuam com o nome `fewchat` (`fewchat.config.json`, banco `fewchat`, fila `fewchat-send`). É proposital: não renomeie. As mensagens do instalador e o `MY-SETUP.md` estão em inglês.
 
-Check, and help with whatever is missing:
+## 0. Antes de começar
 
-- `node -v` is 22 or newer. If not: nodejs.org, the LTS installer, then reopen the terminal.
-- They have an **Instagram professional account** (Business or Creator). In the Instagram app: Settings → Account type and tools → Switch to professional account. Free.
-- They have a **Facebook account** they can log in to (for Meta's developer site).
-- A **Cloudflare account** is created during setup if they don't have one. Setting up and trying FewChat is free; real use needs Workers Paid, $5 a month. Tell them now, so it isn't a surprise later.
+- `node -v` mostra 22 ou mais. Se não, instale a versão LTS em nodejs.org e reabra o terminal.
+- Uma conta **profissional** do Instagram (Comercial ou Criador de conteúdo). No app: Configurações → Tipo de conta e ferramentas → Mudar para conta profissional. Grátis.
+- Uma conta do **Facebook** para o site de desenvolvedores da Meta.
+- Uma conta da **Cloudflare** (o setup cria se não existir). Instalar e testar é grátis; **o uso de verdade exige o plano Workers Paid, US$ 5 por mês**. O armazenamento de fotos e vídeos (R2) é grátis até 10 GB, mas a Cloudflare pode pedir um cartão para ligar. Avise isso no começo.
+- **Ligue o R2 uma vez:** dash.cloudflare.com → R2 Object Storage → **Enable**. Sem isso o setup para ao criar o bucket.
 
-## 1. Three answers
-
-Ask, one at a time:
-
-1. Their Instagram username.
-2. Their name or business name. It's shown on the privacy page Meta requires.
-3. A contact email. Also shown on that page, so one they're fine with being public.
-
-Optional: their website, and one link their DMs should be able to send (a site, shop or community). Without one, setup uses their Instagram profile, and they can change it later in the console's Settings.
-
-## 2. Run setup
+## 1. Baixar o código
 
 ```bash
-npm run setup -- --handle=<username> --business="<name>" --email=<email>
+git clone https://github.com/Luiz192512/ecoa.git
 ```
 
-Add `--website=<site>` and `--link=<https link>` if they gave them.
+```bash
+cd ecoa
+```
 
-A browser tab opens for Cloudflare: tell them to sign in (or create a free account) and click **Allow**. Then setup creates the database and queue, builds the tables, makes their passwords, puts FewChat live, and writes `MY-SETUP.md`. It pauses at "Waiting on the Meta app".
+## 2. Três respostas
 
-If it pauses earlier:
+1. O usuário do Instagram (o da conta que vai responder DMs).
+2. O nome da pessoa ou da empresa (aparece na página de privacidade que a Meta exige).
+3. Um e-mail de contato (também público nessa página).
 
-- **More than one Cloudflare account**: it lists them. Ask which, run again with `--account=<id>`.
-- **No workers.dev address yet** (brand-new Cloudflare accounts): they pick a subdomain once at dash.cloudflare.com → Workers & Pages. Then run setup again.
-- **A Worker with this name already exists**: ask whether it's an old FewChat of theirs. If not, run again with `--name=fewchat-2`.
-- **Anything about their plan**: Workers Paid, $5 a month, at dash.cloudflare.com → Workers & Pages → Plans.
+Opcionais: o site e um link que as DMs possam enviar. Sem link, vale o perfil do Instagram, e dá para trocar depois em Configurações.
 
-## 3. The Meta app (you click when you can, they sign in)
+## 3. Rodar o setup
 
-**Do the clicks yourself when you can.** If you have a browser tool that acts in the user's own browser (Claude in Chrome, or computer use), do the steps below in it yourself, in their signed-in browser: create the app, check the Instagram account is in the portfolio and linked to a Facebook Page (step 3), the configuration, the redirect, the permissions, the App settings, Publish, the tester invite (step 9). Don't skip or reorder them, and don't treat the Page or the tester invite as optional: an install without them looks finished and then fails quietly (no DMs, or Meta's 200-calls-an-hour limit on the first busy post). Hand over only what's theirs:
+```bash
+npm run setup -- --handle=<usuario> --business="<nome>" --email=<email>
+```
 
-- **Logging in** to Facebook, and any password Meta asks for on the way (it re-asks when an app is created). Never type a password.
-- **Registering as a Meta developer** (step 1): Meta sends codes to their phone or email and asks them to accept its terms.
-- **Creating a business portfolio** if they have none (step 2): their name and business email.
-- **Adding their Instagram account to the portfolio** if it isn't there (step 3): it asks for their Instagram login.
-- **A new Facebook Page**, only if the Instagram account has none to link (step 3): ask what to call it, then create it once they've said yes. Linking a Page they already have is a click you do.
-- **Accepting the tester invite** inside Instagram (step 9): you add the tester on Meta's side; the Accept is on their Instagram account, so they click it, or you do only after they've said yes to exactly that.
-- **The App secret**: they paste it into `.env` after `META_APP_SECRET=` (you run setup, so nothing prompts them; if they run `npm run setup` in their own terminal, it asks with the input hidden). Don't read it off the page yourself. The App ID and Configuration ID aren't secret: read them and pass them as `--app-id` / `--config-id`.
-- **Meta's final sharing screen** (business portfolio, Page, Instagram account, Confirm) when they log in to FewChat: it grants access to their account, so they click it, or you do only after they've said yes to exactly that.
+Acrescente `--website=<site>` e `--link=<link https>` se houver.
 
-You don't set the webhook: `npm run setup` sets it through Meta's API once it has the App ID and secret (Unified login apps), after waiting for the new address to answer. If Meta ever refuses, run setup again; if it keeps refusing, the user sets it by hand (API setup with Unified login → 3. Configure webhooks) and copies the verify token themselves from the `META_VERIFY_TOKEN=` line in `.env` (don't repeat it in chat). On an older Instagram-login app the webhook is step 5 and the verify token is in `MY-SETUP.md`: the user copies it from there.
+Abre uma aba da Cloudflare: a pessoa entra (ou cria a conta grátis) e clica em **Allow**. Depois o setup cria o banco, as duas filas e o bucket de mídia, monta as tabelas, gera as senhas, publica o Worker, escreve o `MY-SETUP.md` e pausa em "Waiting on the Meta app".
 
-Without a browser tool: tell the user to open `MY-SETUP.md` in this folder. It has the steps with their own addresses already filled in, to copy and paste. Walk them through one step at a time and wait for "done" after each. Their address is the `url` in `fewchat.config.json`, if you need to refer to it.
+Se ele pausar antes:
 
-**Two kinds of Meta app.** Every app created since late October 2026 only offers **API setup with Unified login**: that's the default, and the steps below. An older app that still shows **API setup with Instagram login** uses the older steps: run `npm run setup -- --login=instagram` and `MY-SETUP.md` is rewritten with those (their numbers differ from these). `login` in `fewchat.config.json` says which one an install uses.
+- **Mais de uma conta na Cloudflare:** ele lista; pergunte qual e rode com `--account=<id>`.
+- **Sem endereço workers.dev:** a pessoa escolhe um uma vez em dash.cloudflare.com → Workers & Pages. Rode de novo.
+- **Já existe um Worker com esse nome:** pergunte se é uma instalação antiga. Se não, use `--name=fewchat-2`.
+- **Erro sobre plano:** Workers Paid em dash.cloudflare.com → Workers & Pages → Plans.
+- **Erro no bucket de mídia:** o R2 não foi ligado (seção 0).
 
-The steps (Unified login), so you can answer questions (in every address, `<url>` is theirs):
+Nos endereços abaixo, `<url>` é o endereço do Worker (campo `url` em `fewchat.config.json`).
 
-1. developers.facebook.com/apps, logged in with the Facebook account that manages the Instagram account. Register as a developer if asked.
-2. **Create app** → any name → use case **Content management → Manage messaging & content on Instagram** → their business portfolio (or a new one) → **Create app**.
-3. The Instagram account must be in that business portfolio (business.facebook.com/settings → Accounts → Instagram accounts; that's how it's picked at login, with no Instagram password) **and linked to a Facebook Page in the same portfolio**: click the account → **Connected assets** should list a Page. If it lists none, connect one there; if they have no Page, create one first (Accounts → Pages → Add → Create a new Facebook Page; any name, it can stay empty). Required, not optional: see "The Page" below.
-4. Dashboard → **Customize the Manage messaging & content on Instagram use case** → **API setup with Unified login** ("API setup with Instagram login is not available for newer apps" is expected) → **Create new configuration** → **Create from template**. Note the **Configuration ID** (its token never expires).
-5. **Register a new redirect URL** on the same page: `<url>/auth/callback`, Save.
-6. **Use cases → Customize → Permissions and features**: **Add** `business_management` and `pages_show_list`. The configuration only offers permissions the use case has.
-7. **Facebook Login for Business → Configurations → Edit**: assets **Pages** on, **Ad accounts** off; permissions `business_management`, `pages_show_list`, `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments` (ads and content_publish off). Save.
-8. **App settings → Basic**: app domain (the address without `https://`), privacy `<url>/privacy`, terms `<url>/terms`, data deletion `<url>/data-deletion`, a category; note the **App ID** and **App secret**. Then **Publish** in the left menu → **Publish**. No icon or App Review needed. (These settings can't be set through the API unless the app owner turns that on under App settings → Advanced, so they stay a click step.)
-9. **App roles → Roles**: add their Instagram account as an **Instagram tester**, then accept it in Instagram: Settings → Website permissions → Apps and websites → Tester invites. Not every account needs it, but where it's needed nothing says so: the login works, then conversations come back empty and no DM ever arrives by webhook until the invite is accepted. So always do it.
+## 4. O app da Meta (serve às DMs e à publicação)
 
-The webhook isn't a step: setup sets it (`connectWebhook` in `scripts/setup.mjs`, `POST /<app id>/subscriptions` with the app's own token), and `npm run check` confirms it points at their address. If Meta refuses, setup prints the manual way (API setup with Unified login → 3. Configure webhooks).
+Com um navegador da própria pessoa (Claude in Chrome ou controle do computador), faça os cliques você mesmo. Fica com ela: entrar no Facebook e digitar senhas, registrar-se como desenvolvedora (códigos e termos), criar portfólio empresarial se não houver, adicionar o Instagram ao portfólio (pede o login do Instagram), criar uma Página nova (só se ela disser que sim), aceitar o convite de testador no Instagram, colar o App secret no `.env` e confirmar a tela final de compartilhamento da Meta.
 
-**The Page: every install links one and shares it at login.** Two things depend on it. (1) DMs arriving: at login Meta asks for a business portfolio, a Page (Meta marks it optional; for FewChat it isn't) and the Instagram account. If the Instagram account is linked to a Facebook Page and that Page isn't shared, comments still arrive by webhook but DMs never do (Meta documents this as a temporary limitation; confirmed live 2026-11-27); the missed-DM sync records them a minute late, so automations and the AI answer late. (2) Meta's limits: FewChat sends every message through the Page, which Meta counts on the Page's own budget. With no Page shared, messages come out of the Meta app's own budget, about 200 calls an hour for a one-user app, and a busy post runs into "Application request limit reached" (code 4) within minutes. `npm run check` has a line for it ("Your Facebook Page is shared"). Fix when it's missing: link a Page (step 3), log in again at `<url>/auth/start` and share it.
+Sem navegador: a pessoa abre o `MY-SETUP.md`, que traz os passos com os endereços já preenchidos. Acompanhe um por vez.
 
-The older steps (Instagram login):
+Os nomes dos botões no site da Meta estão em inglês. A Meta muda as telas: se um rótulo não estiver onde diz, procure o mais parecido na mesma página.
 
-1. and 2. as above, but the use case is **Other** → type **Business**.
-3. Add the **Instagram** product → **API setup with Instagram login**.
-4. Note the **Instagram app ID** and **Instagram app secret** on that page.
-5. **Configure webhooks**: callback URL `<url>/meta`, verify token from `MY-SETUP.md`. Verify and save, then switch on the fields `messages`, `messaging_postbacks`, `messaging_seen`, `messaging_referral`, `message_reactions`, `message_edit`, `comments`, `live_comments`.
-6. **Set up Instagram business login** (unfold that section first: the button does nothing while it's folded) → Business login settings: OAuth redirect URI `<url>/auth/callback`, deauthorize callback `<url>/deauthorize`, data deletion request URL `<url>/data-deletion`.
-7. **App settings → Basic**: app domain (the address without `https://`), privacy policy URL `<url>/privacy`, terms URL `<url>/terms`, data deletion callback `<url>/data-deletion`, a category, an app icon (`assets/icon.png` works). Save.
-8. **App roles → Roles**: add their Instagram account as an **Instagram tester**, then accept it in Instagram: Settings → Website permissions → Apps and websites → Tester invites.
-9. Switch the app from Development to **Live**. Meta may ask for a data use checkup or business details first. **App Review is not needed** for an account they own.
+1. developers.facebook.com/apps, com a conta do Facebook que administra o Instagram. Registre-se como desenvolvedor se pedir.
+2. **Create app** → qualquer nome → caso de uso **Content management → Manage messaging & content on Instagram** → o portfólio empresarial (ou um novo) → **Create app**.
+3. O Instagram precisa estar no portfólio (business.facebook.com/settings → Accounts → Instagram accounts) **e ligado a uma Página do Facebook do mesmo portfólio** (clique na conta → **Connected assets** deve listar uma Página). Se não houver, ligue uma; se não existir nenhuma, crie (Accounts → Pages → Add → Create a new Facebook Page, pode ficar vazia). É obrigatório: veja "A Página" abaixo.
+4. Dashboard → **Customize** no caso de uso do Instagram → **API setup with Unified login** → **Create new configuration** → **Create from template**. Anote o **Configuration ID**.
+5. Na mesma tela, **Register a new redirect URL**: `<url>/auth/callback` → Save.
+6. **Use cases → Customize → Permissions and features**: adicione `business_management` e `pages_show_list`.
+7. **Facebook Login for Business → Configurations → Edit**: ativos **Pages** ligado e **Ad accounts** desligado; permissões `business_management`, `pages_show_list`, `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`. Save.
+8. **App settings → Basic**: app domain (o endereço sem `https://`), privacidade `<url>/privacy`, termos `<url>/terms`, exclusão de dados `<url>/data-deletion`, uma categoria. Anote o **App ID** e o **App secret**. Depois **Publish** no menu lateral. Não precisa de ícone nem de App Review.
+9. **App roles → Roles**: adicione o Instagram como **Instagram tester** e aceite no Instagram: Configurações → Permissões do site → Apps e sites → Convites de testador. Sem isso, em algumas contas o login funciona mas nenhuma DM chega, sem erro nenhum. Faça sempre.
 
-Meta moves things around. If a label isn't where a step says, look for the nearest match on the same page before sending the user elsewhere.
+O webhook não é um passo: o setup configura sozinho. Se a Meta recusar, rode o setup de novo; se continuar, a pessoa configura à mão em "3. Configure webhooks" copiando o `META_VERIFY_TOKEN` do próprio `.env`.
 
-Then:
+**A Página.** No login a Meta pede portfólio, Página e conta do Instagram; a Página aparece como opcional, mas para o Ecoa não é. Sem ela compartilhada: os comentários chegam, mas as DMs não (só pela sincronização, um minuto depois), e as mensagens saem do limite do app (cerca de 200 chamadas por hora), que um post movimentado esgota em minutos. Se faltar, ligue a Página (passo 3), entre de novo em `<url>/auth/start` e marque-a.
 
-- Have the user paste the **App secret** (older apps: the **Instagram app secret**) into `.env`, after `META_APP_SECRET=`, and say done.
-- Ask for the **App ID** and the **Configuration ID** (numbers, not secret; older apps: the **Instagram app ID** only) and run:
+**App antigo.** Um app criado antes do fim de outubro de 2026 que ainda mostre "API setup with Instagram login" usa outros passos: rode `npm run setup -- --login=instagram` e siga o `MY-SETUP.md`.
+
+Depois, a pessoa cola o **App secret** no `.env`, depois de `META_APP_SECRET=`, e você roda:
 
 ```bash
 npm run setup -- --app-id=<App ID> --config-id=<Configuration ID>
 ```
 
-It stores the secret, puts the final version live and pauses at "Connect your Instagram account".
+Ele guarda o segredo, publica de novo e pausa em "Connect your Instagram account".
 
-## 4. Connect Instagram
+## 5. Conectar as DMs e provar que funciona
 
-On a computer (the button isn't shown on phones). With a browser tool, open the page and click the button yourself; Meta's sharing screen is theirs (section 3):
+No computador (o botão não aparece no celular):
 
-1. Open `<url>/login` and click **Log in with Instagram**.
-2. Log in as the account they gave in step 1 and approve. On a Unified login app, Meta asks which assets to share: their business portfolio, **the Facebook Page the Instagram account is linked to** (step 3; Meta marks it optional, pick it anyway), and that Instagram account only. The first sign-in connects the account; any other Instagram account is turned away.
+1. Abra `<url>/login` e clique em **Entrar com Instagram**.
+2. Entre com a conta da seção 2 e aprove. Na tela de compartilhamento: o portfólio, **a Página ligada ao Instagram** e só aquela conta. O primeiro login conecta a conta; outras são recusadas.
 
-If Meta shows an error instead, it names the cause (the redirect URL from step 5, or the tester invite: step 9, older apps step 8). FewChat's own errors say what to fix ("Meta didn't share an Instagram account" = `business_management` is missing from the configuration). They can always get in with the password from `MY-SETUP.md` on the same page, then click **Connect Instagram** at the top left.
-
-Then run:
+Também dá para entrar com a senha do `MY-SETUP.md` e clicar em **Conectar Instagram** no canto superior esquerdo. Depois:
 
 ```bash
 npm run check
 ```
 
-Every line should have a ✓ except "Nothing has ever arrived from Instagram", which is next. On a Unified login app, don't go on until "Your Facebook Page is shared" has its ✓: if it doesn't, link the Page (step 3), open `<url>/auth/start`, share it, and check again.
+Tudo com ✓, menos "Nothing has ever arrived from Instagram". "Your Facebook Page is shared" precisa do ✓ antes de seguir.
 
-## 5. Prove it
+Agora, de uma **segunda** conta do Instagram:
 
-From a **second** Instagram account (a friend's or a spare; a message to yourself doesn't count):
+1. **Uma DM.** Ela aparece na Caixa de entrada em segundos. Se não chegar: o app não está publicado (passo 8), o webhook não está configurado (`npm run check` avisa) ou o convite de testador não foi aceito (passo 9). Se chegar só depois de um minuto, a Página não foi compartilhada no login.
+2. **Uma automação de comentário.** Automações → **Nova automação** → modelo **Comentário → link na DM** → escolha o post, uma palavra de teste e o link → **Publicar**. Comente a palavra pela segunda conta: a DM chega em segundos.
 
-1. **A DM.** Send the account a DM. It should be in the console's Inbox within seconds, and `npm run check` now shows Instagram's last delivery. Nothing arriving means the app isn't published (step 8; older apps 9) or the webhook isn't set (`npm run check` says; `npm run setup` sets it again) in almost every case; on a Unified login app, also that the Instagram tester invite wasn't accepted (step 9). Arriving only after a minute or so (the sync, not the webhook) on a Unified login app means the linked Facebook Page wasn't shared at login: log in again at `<url>/auth/start` and pick it.
-2. **A comment automation.** In the console: Automation → New Automation → the template **Comment keyword → DM link** → pick a post, a test keyword and their link → **Publish**. Comment the keyword from the second account: the DM arrives within seconds.
+Os modelos vêm com textos em inglês: ajuste antes de publicar de verdade.
 
-Done = both worked. Show them where things are: the console address, `MY-SETUP.md`, `npm run check`, `npm run update`.
+## 6. Ligar a publicação: chaves do Ecoa
 
-Then the plan: if their Cloudflare account is still on the free plan, tell them FewChat needs Workers Paid ($5 a month) before they rely on it or move automations over from another tool: dash.cloudflare.com → Workers & Pages → Plans. On the free plan Cloudflare cuts each background run off after 10 milliseconds of processing, so delays longer than 15 seconds, follow-ups, retries, broadcasts and phone alerts stop working.
+Os valores abaixo vão no `.env`, colados pela pessoa. Depois, um `npm run setup` guarda tudo criptografado no Worker.
 
-## 6. Offer the extras, one question each
+**Chave que cifra os tokens das redes** (`HUB_TOKEN_KEY`). Gere uma vez:
 
-- **Phone alerts** (recommended): install the free ntfy app, subscribe to a long random topic, put it in `.env` as `ALERT_TOPIC=`, run `npm run setup`.
-- **AI replies (beta)**: docs/AI.md. When they say "help me write the AI script": interview them one short question at a time (what they sell, the price, what's inside, real member results, who buys), and ask them to paste 10 to 20 messages they really typed to people in their DMs. Build the voice from those messages, not from adjectives. Fill every `<<FILL: ...>>` in `src/prompt.ts` and `src/knowledge.ts`, keep the framework, objections and actions as written, then `npm run setup`. They add `ANTHROPIC_API_KEY=` to `.env` themselves.
-- **Also running Manychat on this account?** Read CLAUDE.md, "Manychat", before moving any keyword over.
-- **Past conversations**: `scripts/backfill.mjs` imports DM history (CLAUDE.md, Lab Notes). 90 days is plenty.
+```bash
+openssl rand -base64 32
+```
+
+No PowerShell sem openssl:
+
+```powershell
+[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+```
+
+O segundo comando exige PowerShell 7. Guarde a chave: **se ela mudar, todas as contas precisam ser reconectadas.**
+
+**Envio de fotos e vídeos** (`R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY`). dash.cloudflare.com → R2 Object Storage → **Manage R2 API Tokens** → **Create API token** → permissão **Object Read & Write**, restrita ao bucket `fewchat-media` (ou `<nome>-media`, se usou `--name`). Copie o **Access Key ID** e o **Secret Access Key**: o segundo só aparece uma vez.
+
+## 7. Páginas do Facebook e contas do Instagram
+
+No mesmo app da Meta:
+
+1. **Add use cases** → "Manage everything on your Page".
+2. **Facebook Login for Business → Configurations → Create configuration**: tipo **User access token**, ativos Pages e Instagram accounts, permissões `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`. O ID vai no `.env` como `META_HUB_LOGIN_CONFIG_ID` (não é o mesmo da seção 4).
+3. Em **Valid OAuth redirect URIs**, acrescente `<url>/admin/hub/oauth/facebook/callback`.
+
+**Só se houver conta do Instagram sem Página:** no produto Instagram do app, cadastre o redirect `<url>/admin/hub/oauth/instagram/callback` e coloque o Instagram app ID e secret no `.env` como `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`.
+
+Para contas que são suas, o acesso padrão da Meta basta: **não precisa de App Review**.
+
+## 8. Perfil do LinkedIn
+
+1. developer.linkedin.com/apps → **Create app**: nome "Ecoa", uma Página do LinkedIn (o LinkedIn exige, mesmo que você só publique no perfil pessoal) e um logo (`docs/hub/design/ecoa-logo-300.png`).
+2. Aba **Products**: adicione "Sign In with LinkedIn using OpenID Connect" e "Share on LinkedIn".
+3. Aba **Auth**: redirect `<url>/admin/hub/oauth/linkedin/callback`. O Client ID e o Client Secret vão no `.env` como `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`.
+
+## 9. Conectar as redes e publicar um teste
+
+```bash
+npm run setup
+```
+
+No console:
+
+1. **Marcas:** crie uma marca para cada negócio (ou use a padrão).
+2. **Contas:** **Conectar Facebook** (traz as Páginas e os Instagrams ligados a elas) e **Conectar LinkedIn**.
+3. **Criar post:** escolha a conta, escreva a legenda, envie uma imagem e clique em **Publicar agora**. Confira na rede. Depois agende um para daqui a alguns minutos e veja no **Calendário**.
+
+## O que cada rede limita
+
+| Rede | Publicação | Números (Analytics) | Validade do acesso |
+|---|---|---|---|
+| Instagram | imagem só em JPEG; carrossel de 2 a 10; reel de 3 s a 15 min, até 300 MB; vídeo de story até 60 s | disponíveis (carrossel não tem números por item; story só por 24 h) | pelo Facebook não expira; pelo login do Instagram, 60 dias, renovados sozinhos |
+| Página do Facebook | imagem até 4 MB; vídeo até 1 GB e 20 min; reel até 90 s | disponíveis, menos métricas que antes (a Meta removeu várias) | não expira |
+| LinkedIn (perfil pessoal) | até 20 imagens; vídeo MP4 até 500 MB e 30 min | **não disponíveis** (exigiriam a Community Management API, com aprovação) | 60 dias: **reconecte em Contas quando o Ecoa pedir** |
+
+TikTok não está nesta versão: as regras da API não permitem ferramenta de uso próprio. Página de empresa do LinkedIn também não. DMs e automações funcionam em **uma** conta do Instagram; as outras só publicam e mostram números.
+
+## Extras
+
+- **Alertas no celular** (recomendado): instale o app ntfy, assine um tópico longo e aleatório, coloque em `ALERT_TOPIC=` no `.env` e rode `npm run setup`.
+- **Respostas por IA (beta):** veja `docs/AI.md`.
+- **Também usa Manychat nesta conta?** Leia "Manychat" no `CLAUDE.md` antes de mover qualquer palavra-chave.
+- **Conversas antigas:** `scripts/backfill.mjs` importa o histórico (`CLAUDE.md`, Lab Notes).
+
+## Atualizar
+
+```bash
+npm run update
+```
+
+Baixa a versão nova, aplica as mudanças do banco (inclusive as `migrations/hub_*.sql`) e publica. `npm run deploy` publica o código **sem** aplicar mudanças do banco.
+
+Se algo não funcionar: `npm run check` e `docs/TROUBLESHOOTING.md`.

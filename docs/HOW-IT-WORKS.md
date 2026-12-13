@@ -23,7 +23,7 @@ Say your automation is "when someone comments `GUIDE` on this reel, DM them the 
 3. **FewChat looks for a matching automation.** The keyword has to appear as a whole word. Capital letters don't matter: `guide`, `Guide` and `GUIDE!!` all match; `guides` does not.
 4. **It sends your DM** through Instagram's official API, and your public reply under the comment if you wrote one.
 5. **They tap your button.** Instagram tells FewChat, and the next message in your flow goes out.
-6. **Everything is saved.** The conversation shows up in your Inbox and the numbers on Home and on the automation go up.
+6. **Everything is saved.** The conversation shows up in your Inbox and the numbers on the DMs page and on the automation go up.
 
 Each person gets an automation once. If they comment the same keyword again, nothing is sent twice.
 
@@ -32,6 +32,16 @@ Each person gets an automation once. If they comment the same keyword again, not
 ## What happens when someone DMs you
 
 The same thing, without the comment. The message arrives in your Inbox right away. If you have an automation for a keyword in DMs, a story reply or a first-ever message, it runs. Otherwise the message waits for you to answer from the Inbox or from the Instagram app.
+
+## What happens when you publish a post (Ecoa)
+
+1. **You write it once** in "Criar post", adjust the caption per account and add media. The browser uploads files straight to your storage on Cloudflare (R2).
+2. **Each account's version is checked** against that network's limits before it can be scheduled.
+3. **Every minute, FewChat's job picks up what is due** and publishes it through each network's official API. The network fetches your media through a signed link that expires.
+4. **A post that fails shows the network's reason** on the calendar, and your phone gets an alert if you set one up. When FewChat can't tell whether a post went out, it doesn't try again by itself: check the network first, so nothing is posted twice.
+5. **If you chose an automation**, it is attached to the Instagram post as soon as it is live.
+
+Numbers in "Analytics" are collected from the networks every hour. LinkedIn gives none for personal profiles. The tokens that let Ecoa post are stored encrypted in your database, with a key (`HUB_TOKEN_KEY`) that lives only in your Worker's secrets.
 
 ## The 24-hour rule
 

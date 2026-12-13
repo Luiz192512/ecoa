@@ -6,6 +6,17 @@
 
 Developed by **Enz Softwares**. Ecoa is built on [FewChat](https://github.com/jasonc00person/fewchat) by Jason Cooperson (MIT); the DM automation below is FewChat's, and its documentation follows as it was. Ecoa is a work in progress: see [docs/hub/plan.md](docs/hub/plan.md).
 
+**Set it up:** [SETUP.md](SETUP.md) (in Portuguese) covers the install, the Meta and LinkedIn apps and every key. The console is in Portuguese.
+
+| Network | Publish | Analytics | DMs and automations |
+| --- | --- | --- | --- |
+| Instagram (professional) | yes | yes | one account |
+| Facebook Page | yes | yes | no |
+| LinkedIn personal profile | yes | no (needs LinkedIn approval) | no |
+| TikTok, LinkedIn company Page | not in this version | | |
+
+Real use needs Cloudflare's Workers Paid plan ($5 a month). Media storage (R2) is free up to 10 GB.
+
 ---
 
 # 📫 FewChat
@@ -75,11 +86,11 @@ To upgrade: [dash.cloudflare.com](https://dash.cloudflare.com) → Workers & Pag
 Open a terminal. On a Mac that's the **Terminal** app; on Windows, **PowerShell**. Then paste:
 
 ```bash
-git clone https://github.com/jasonc00person/fewchat.git
+git clone https://github.com/Luiz192512/ecoa.git
 ```
 
 ```bash
-cd fewchat
+cd ecoa
 ```
 
 No `git`? Install it from [git-scm.com](https://git-scm.com) and run the two lines again. (The green **Code** button → **Download ZIP** also works, but `npm run update` needs git to fetch new versions.)
@@ -151,7 +162,7 @@ The longer tour, with a glossary: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 ## Everyday commands
 
-Run these in the `fewchat` folder.
+Run these in the `ecoa` folder.
 
 | Command | What it does |
 | --- | --- |

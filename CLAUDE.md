@@ -132,4 +132,6 @@ node scripts/fc.mjs # automations from the terminal: list, show, posts, comments
 - Phone alerts: install ntfy, pick a long random topic, add `ALERT_TOPIC=` to `.env`, `npm run setup`. You get pinged on failed sends, a stuck queue, no webhook for 60 min, missed comments, or a cron step failing 5 runs in a row.
 - Removing an install: `wrangler queues consumer remove <name>-send <name>` first (a Worker that consumes a queue can't be deleted), then `wrangler delete --name <name>`, `wrangler queues delete <name>-send`, `wrangler d1 delete <name>`.
 - Cloudflare's remote D1 refuses an upload containing an empty statement (a stray `;`), which the local one accepts: test SQL changes against a real database, not only `--local`.
+- Ecoa (`src/hub/`, plan in `docs/hub/plan.md`): `npm run update` applies `migrations/hub_*.sql`, `npm run deploy` does not. LinkedIn's video `status()` is what creates the post, so `poll()` marks `remote_ref` with `posting|` before asking. Never `DELETE /me/permissions` with a Page token: the login is shared with the DM account. `/deauthorize` also fires for a brand's Page owner, so the DM token is only dropped once Meta refuses it.
+- The preview config needs Git Bash on Windows: a bare `bash` there starts WSL.
 - After a non-trivial change, note what was non-obvious here so the next session doesn't relearn it.
