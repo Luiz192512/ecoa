@@ -526,6 +526,7 @@ describe("moving a live install from Instagram Login to Unified login, with no g
     expect(await deauth("appsecret")).toBe(200); // the Instagram Login app, moved off
     expect(await db.getSetting(env.DB, "ig_token")).toBe("EAAnew");
     expect(await db.getSetting(env.DB, "ig_token_previous")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Invalid OAuth access token", code: 190 } }, { status: 400 })));
     expect(await deauth("fbsecret")).toBe(200); // the app in use
     expect(await db.getSetting(env.DB, "ig_token")).toBeNull();
   });

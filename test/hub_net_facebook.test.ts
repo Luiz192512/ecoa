@@ -116,13 +116,9 @@ describe("facebook adapter", () => {
     expect((err as Error).message).not.toContain(LONG);
   });
 
-  it("disconnect swallows Meta refusals but not network errors", async () => {
-    const calls = stub({ "/me/permissions": () => metaError(190) });
+  it("disconnect never revokes the login, which the DM account and the other Pages share", async () => {
+    const calls = stub({});
     await expect(facebook.disconnect(env, { access: "PT1", expiresAt: null })).resolves.toBeUndefined();
-    expect(calls[0].init?.method).toBe("DELETE");
-    vi.stubGlobal("fetch", async () => {
-      throw new TypeError("network down");
-    });
-    await expect(facebook.disconnect(env, { access: "PT1", expiresAt: null })).rejects.toThrow("network down");
+    expect(calls).toHaveLength(0);
   });
 });

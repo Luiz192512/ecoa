@@ -318,11 +318,9 @@ export const facebook: NetworkAdapter = {
     }
   },
 
-  // A user token revokes the app's grant. A page token has no /me/permissions (Meta refuses, swallowed): removing one
-  // Page from Ecoa must not cut every other Page of the same login. Network failures still throw.
-  async disconnect(_env, tokens) {
-    await fetch(`${GRAPH}/me/permissions`, { method: "DELETE", ...bearer(tokens.access) });
-  },
+  // Nothing to revoke: DELETE /me/permissions would drop the whole login, shared with the DM account and its other
+  // Pages. Dropping the sealed token is the caller's job.
+  async disconnect() {},
 
   publish: (_env, v, media, tokens) => settle(() => publishPage(v, media, tokens)),
   status: (_env, remoteRef, tokens) => settle(() => videoStatus(remoteRef, tokens)),

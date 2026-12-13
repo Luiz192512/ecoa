@@ -30,15 +30,22 @@ const req = (method: string, site?: string) =>
   });
 
 describe("/admin CSRF check", () => {
-  it("refuses a cross-site POST with 403 and changes nothing", async () => {
+  it("refuses a cross-site or same-site POST with 403 and changes nothing", async () => {
     const env = makeEnv();
     const r = await worker.fetch(req("POST", "cross-site"), env, ctx);
     expect(r.status).toBe(403);
     expect((await getConfig(env)).skool_link).not.toBe("https://evil.example/x");
   });
 
-  it("lets same-origin, same-site, none and a missing header through", async () => {
-    for (const site of ["same-origin", "same-site", "none", undefined]) {
+  it("refuses a sibling subdomain too", async () => {
+    const env = makeEnv();
+    const r = await worker.fetch(req("POST", "same-site"), env, ctx);
+    expect(r.status).toBe(403);
+    expect((await getConfig(env)).skool_link).not.toBe("https://evil.example/x");
+  });
+
+  it("lets same-origin, none and a missing header through", async () => {
+    for (const site of ["same-origin", "none", undefined]) {
       const env = makeEnv();
       const r = await worker.fetch(req("POST", site), env, ctx);
       expect(r.status).toBe(303);

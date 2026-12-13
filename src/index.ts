@@ -272,6 +272,12 @@ async function handleAuth(req: Request, env: Env, pathname: string): Promise<Res
   return Response.redirect(`${url.origin}/admin`, 303);
 }
 
+const tokenRefused = (token: string) =>
+  graphUnheld(`/me?fields=username`, { headers: { Authorization: `Bearer ${token}` } }).then(
+    () => false,
+    (e) => /code 190\b/.test(String(e)),
+  );
+
 // Meta calls these when the account removes the app or asks for its data to be deleted: drop the Instagram connection.
 async function handleRevoke(req: Request, env: Env, pathname: string): Promise<Response> {
   const form = await req.formData().catch(() => null);
@@ -281,8 +287,11 @@ async function handleRevoke(req: Request, env: Env, pathname: string): Promise<R
   // The other app (the login an install moved off): only its old token goes, never the one in use.
   const other = !live && env.META_UNIFIED_APP_SECRET ? await parseSignedRequest(unifiedToken(token) ? env.META_APP_SECRET : env.META_UNIFIED_APP_SECRET, sr) : null;
   if (!live && !other) return new Response("bad signed_request", { status: 400 });
-  if (live) await env.DB.prepare(`DELETE FROM settings WHERE key IN ('ig_token', 'ig_token_at', 'ig_user_id', 'page_id', 'page_token', 'page_checked_at')`).run();
-  else await env.DB.prepare(`DELETE FROM settings WHERE key = 'ig_token_previous'`).run();
+  // Meta sends this for anyone who removes the app, a brand's Page owner connected on Contas included, and its app-scoped
+  // user_id can't be matched to the owner: drop the DM login only once Meta refuses its token.
+  if (live) {
+    if (token && (await tokenRefused(token))) await env.DB.prepare(`DELETE FROM settings WHERE key IN ('ig_token', 'ig_token_at', 'ig_user_id', 'page_id', 'page_token', 'page_checked_at')`).run();
+  } else await env.DB.prepare(`DELETE FROM settings WHERE key = 'ig_token_previous'`).run();
   if (pathname === "/deauthorize") return new Response("ok");
   const code = crypto.randomUUID();
   return Response.json({ url: `${new URL(req.url).origin}/data-deletion?code=${code}`, confirmation_code: code });
@@ -357,8 +366,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     }
 
     if (pathname.startsWith("/admin")) {
-      // CSRF: a browser marks a POST from another site; a missing header (older browsers, scripts) is let through.
-      if (req.method === "POST" && req.headers.get("Sec-Fetch-Site") === "cross-site") return new Response("cross-site request refused", { status: 403 });
+      // CSRF: a browser marks a POST from another site or a sibling subdomain; a missing header (older browsers, scripts) is let through.
+      if (req.method === "POST" && !["same-origin", "none", null].includes(req.headers.get("Sec-Fetch-Site"))) return new Response("cross-site request refused", { status: 403 });
       const who = await role(req, env);
       // No credentials at all: the Instagram login page. Wrong password, or the "use the password" link: basic auth.
       if (!who && req.method === "GET" && !req.headers.get("Authorization") && pathname !== "/admin/password") {

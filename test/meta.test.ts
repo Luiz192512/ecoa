@@ -318,7 +318,18 @@ describe("deauthorize / data deletion callbacks", () => {
     expect(await parseSignedRequest("appsecret", null)).toBeNull();
   });
 
+  const refused = () => vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Invalid OAuth access token", code: 190 } }, { status: 400 })));
+
+  it("keeps the DM login while Meta still accepts its token (someone else removed the app)", async () => {
+    const env = makeEnv();
+    await db.setSetting(env.DB, "ig_token", "tok");
+    const req = new Request("https://x/deauthorize", { method: "POST", body: new URLSearchParams({ signed_request: await signed("appsecret", "99999") }) });
+    expect((await worker.fetch(req, env, ctx)).status).toBe(200);
+    expect(await db.getSetting(env.DB, "ig_token")).toBe("tok");
+  });
+
   it("drops the Instagram connection and returns a confirmation code", async () => {
+    refused();
     const env = makeEnv();
     await db.setSetting(env.DB, "ig_token", "tok");
     const req = new Request("https://x/data-deletion", { method: "POST", body: new URLSearchParams({ signed_request: await signed("appsecret", ME) }) });
