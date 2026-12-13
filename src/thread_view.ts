@@ -224,9 +224,10 @@ export const THREAD_ASSETS = `<style>
 .rq+.m{z-index:1}
 .m.flash{animation:mflash 1.4s ease-out}
 @keyframes mflash{0%,35%{filter:brightness(1.4)}100%{filter:none}}
-.acts{position:absolute;top:50%;transform:translateY(-50%);display:none;gap:2px;white-space:nowrap}
+.acts{position:absolute;top:50%;transform:translateY(-50%);display:flex;opacity:0;pointer-events:none;gap:2px;white-space:nowrap}
+.msgs{overflow-x:hidden}
 .m.lead .acts{left:100%;padding-left:6px}.m.bot .acts{right:100%;padding-right:6px}
-.m:hover .acts,.acts.open{display:flex}
+.m:hover .acts,.acts:focus-within,.acts.open{opacity:1;pointer-events:auto}
 .acts button{display:grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border-radius:50%;background:none;color:var(--mut);border:0;cursor:pointer}
 .acts button:hover{background:var(--hover);color:var(--ink)}
 .pop{position:absolute;z-index:20;bottom:calc(100% + 4px);background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.25);white-space:nowrap;color:var(--ink);font-size:14px;line-height:18px}
@@ -327,7 +328,7 @@ function rqj(b){var to=b.dataset.to,a=null;document.querySelectorAll(".acts[data
 m.scrollIntoView({block:"center",behavior:"smooth"});m.classList.remove("flash");void m.offsetWidth;m.classList.add("flash")}
 // The message box: Enter sends, Shift+Enter is a new line, the box grows to 160px. Sending shows the bubble right away,
 // then swaps in the thread as the server has it (or shows why it didn't send).
-function cgrow(t){t.style.height="18px";t.style.height=Math.min(t.scrollHeight,160)+"px"}
+function cgrow(t){t.style.height="20px";t.style.height=Math.min(t.scrollHeight,160)+"px"}
 function ckey(e,t){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(t.value.trim())t.form.requestSubmit()}}
 function csend(f){var t=f.querySelector("textarea"),v=t.value.trim();if(!v)return false;var box=document.querySelector(".msgs"),fd=new FormData(f);
 var p=document.createElement("div");p.className="m bot pending";p.textContent=v;box.appendChild(p);box.scrollTop=box.scrollHeight;t.value="";cgrow(t);unrp();t.focus();

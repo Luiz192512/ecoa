@@ -1,7 +1,7 @@
 // Admin basics behind basic auth: roles, the page shell, the Automations page, and the form posts for triggers and
 // pausing/resuming a lead. There is no approval queue: the AI is on (autopilot) or off.
 
-import { automationsBody } from "./admin_flows";
+import { automationsBody, newButton } from "./admin_flows";
 import * as db from "./db";
 import { fetchAccount, recentMedia, type Media } from "./meta";
 import { listWorkspaces } from "./hub/accounts";
@@ -175,7 +175,7 @@ export async function automationsPage(env: Env, req: Request, who: Role): Promis
         <span class="st ${esc(c.status)}">${esc(c.status === "sent" ? `DM enviada (${c.keyword ?? ""})` : (STATUS[c.status] ?? c.status))}</span></div>`,
     )
     .join("");
-  return page("Automations", await automationsBody(env, req, who, label, Date.now(), `<div class="card"><b>Comentários recentes</b>${feed || '<p class="note">Ainda não há comentários.</p>'}</div>`), who, env);
+  return page("Automations", await automationsBody(env, req, who, label, Date.now(), `<div class="card"><h2>Comentários recentes</h2>${feed || '<p class="note">Ainda não há comentários.</p>'}</div>`), who, env, { actions: who === "admin" ? newButton() : "" });
 }
 
 export async function handleAdminPost(env: Env, req: Request, path: string, who: Role = "admin"): Promise<Response> {

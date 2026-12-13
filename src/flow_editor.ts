@@ -22,7 +22,7 @@ html:has(.fe),body:has(.fe){height:100%;overflow:hidden}
 .fe-top .sep{display:grid;color:var(--pri)}
 .fe-top .nm{flex:0 1 auto;min-width:60px;max-width:40vw;width:auto;margin:0;border:1px solid transparent;background:none;font-weight:500;font-size:14px;padding:6px 4px;text-overflow:ellipsis}
 .fe-top .pen{display:grid;color:var(--mut);margin:0 6px 0 -4px;cursor:text}
-.fe-edit{display:inline-flex;align-items:center;gap:8px;height:36px;margin:0;padding:0 12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;font-weight:500;white-space:nowrap}
+.fe-edit{display:inline-flex;align-items:center;gap:8px;height:44px;margin:0;padding:0 12px;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:8px;font-weight:600;white-space:nowrap}
 .fe-edit:hover{background:var(--hover)}
 .fe-mid{position:relative;flex:1;display:flex;min-height:0;overflow:hidden}
 /* Key metrics: a 380px white panel over the canvas's left edge, a round handle to slide it away */
@@ -39,9 +39,9 @@ html:has(.fe),body:has(.fe){height:100%;overflow:hidden}
 .fe-km .v small{font-size:14px;font-weight:400;margin-left:6px}
 .fe-km .go{position:absolute;right:10px;bottom:20px;display:grid}
 .fe-km .hint{color:var(--mut);font-size:12px;line-height:17px;margin:16px 0 0}
-.fe-kmh{position:absolute;left:394px;top:50%;width:32px;height:32px;margin:-16px 0 0;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--mut) 32%,transparent);color:#fff;display:grid;place-items:center;z-index:4;transition:left .3s var(--ease)}
+.fe-kmh{position:absolute;left:388px;top:50%;width:44px;height:44px;margin:-22px 0 0;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--mut) 32%,transparent);color:#fff;display:grid;place-items:center;z-index:4;transition:left .3s var(--ease)}
 .fe-kmh:hover{background:color-mix(in srgb,var(--mut) 55%,transparent)}
-.fe-kmh.shut{left:14px}.fe-kmh.shut svg{transform:scaleX(-1)}
+.fe-kmh.shut{left:8px}.fe-kmh.shut svg{transform:scaleX(-1)}
 .fe-ban{position:absolute;top:0;left:calc(50% + 190px);transform:translateX(-50%);display:flex;background:var(--ban);border:1px solid var(--banl);border-top:0;border-radius:0 0 6px 6px;font-size:14px;line-height:30px;color:var(--mut);white-space:nowrap;z-index:2;transition:left .3s var(--ease)}
 .fe-ban.wide{left:50%}
 .fe-ban span{padding:0 16px}
@@ -54,7 +54,7 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .fe-dlg .hd{display:flex;align-items:center;gap:16px;padding:20px 16px 12px 24px}
 .fe-dlg h3{font-size:20px;line-height:28px;font-weight:700;margin:0}
 .fe-dlg .hd form{flex:1;margin:0}.fe-dlg .hd input{margin:0;padding:7px 10px;font-size:14px;background:var(--panel)}
-.fe-dlg .x{display:grid;margin:0 0 0 auto;padding:6px;background:none;color:var(--ink);border-radius:6px}.fe-dlg .x:hover{background:var(--hover)}
+.fe-dlg .x{display:grid;place-items:center;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:6px;background:none;color:var(--ink);border-radius:6px}.fe-dlg .x:hover{background:var(--hover)}
 .fe-dlg .dtabs{display:flex;gap:20px;margin:0 24px;border-bottom:1px solid var(--line)}
 .fe-dlg .dtabs button{margin:0 0 -1px;padding:6px 0 8px;background:none;color:var(--mut);font-weight:400;border-radius:0;border-bottom:2px solid transparent}
 .fe-dlg .dtabs button[aria-selected=true]{color:var(--ink);border-color:var(--pri)}
@@ -73,7 +73,7 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .fe-dlg .ft button{margin:0}
 .fe-top .nm:hover,.fe-top .nm:focus{border-color:var(--line);background:var(--field)}
 .fe-top .sp{flex:1}
-.fe-top button{margin:0}
+.fe-top button{margin:0;min-height:44px;white-space:nowrap}.fe-top>button:not(.ghost,.fe-edit),.fe-add{color:var(--onpri)}
 .fe-top .saved{color:var(--mut);font-size:12px;white-space:nowrap}
 .fe-test{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(0,0,0,.55);padding:16px}
 .fe-test .card{position:relative;width:min(380px,100%);background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:22px 22px 16px;text-align:center}
@@ -84,8 +84,8 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .fe-test .rf{width:44px;height:44px;font-size:20px;padding:0}
 .fe-test .nt{font-size:12px;line-height:16px;margin-bottom:8px}
 .fe-test .x{position:absolute;top:8px;right:10px;background:none;border:0;font-size:22px;color:var(--mut);padding:4px 8px;margin:0;cursor:pointer}
-.fe-st{font-size:10px;font-weight:700;letter-spacing:.04em;padding:0 6px;line-height:18px;border-radius:4px;white-space:nowrap}
-.fe-st.live{background:linear-gradient(90deg,#c90083,#e10038);color:#fff}.fe-st.draft,.fe-st.off{background:var(--soft);color:var(--mut)}
+.fe-st{font-size:11px;font-weight:700;padding:0 8px;line-height:18px;border:1px solid currentColor;border-radius:999px;white-space:nowrap}
+.fe-st.live{color:var(--up)}.fe-st.draft,.fe-st.off{color:var(--mut)}
 .fe-menu{position:relative}.fe-menu>div{position:absolute;right:0;top:40px;background:var(--elev);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:6px;min-width:190px;z-index:6}
 .fe-menu>div button{display:block;width:100%;text-align:left;background:none;color:var(--ink);font-weight:500;padding:9px 12px;margin:0}
 .fe-menu>div button:hover{background:var(--hover)}.fe-menu>div button.dz{color:var(--red)}
@@ -135,11 +135,11 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .edel{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;border:0;padding:0;background:var(--pri);color:#fff;font-size:15px;line-height:24px;text-align:center;cursor:pointer;z-index:2}
 /* Canvas controls: 36px squares, + and - stacked mid-right, ? in the bottom right corner */
 .fe-zoom{position:absolute;right:38px;top:50%;margin-top:-44px;display:flex;flex-direction:column;gap:16px;z-index:2}
-.fe-zoom button,.fe-help{margin:0;width:36px;height:36px;padding:0;border-radius:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);display:grid;place-items:center}
-.fe-help{position:absolute;right:35px;bottom:35px;width:38px;height:38px;z-index:2}
+.fe-zoom button,.fe-help{margin:0;width:44px;height:44px;padding:0;border-radius:8px;background:var(--panel);color:var(--ink);border:1px solid var(--edge);display:grid;place-items:center}
+.fe-help{position:absolute;right:35px;bottom:35px;z-index:2}
 .fe-zoom button:hover,.fe-help:hover{background:var(--hover)}
 .fe-add{margin:0;padding:0;border-radius:50%;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.fe-add{position:absolute;right:16px;top:16px;width:48px;height:48px;background:var(--pri);color:#fff;border:0;font-size:26px;z-index:2}
+.fe-add{position:absolute;right:16px;top:16px;width:48px;height:48px;background:var(--pri);border:0;font-size:26px;z-index:2}
 .fe-add:hover{background:color-mix(in srgb,var(--pri) 88%,#000)}
 .fe-pick{position:absolute;z-index:7;background:var(--elev);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.18);padding:6px;width:260px}
 .fe-pick button{display:flex;gap:10px;align-items:center;width:100%;margin:0;padding:8px 10px;background:none;color:var(--ink);text-align:left;font-weight:600;border-radius:10px}
@@ -147,7 +147,7 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .fe-pick .ic,.fe-pn .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--soft)}
 .fe-pn{position:absolute;right:0;top:0;bottom:0;width:390px;max-width:100%;background:var(--bg);border-left:1px solid var(--line);z-index:5;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.08)}
 .fe-pn .ph{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
-.fe-pn .ph .x{margin:0 0 0 auto;background:none;color:var(--mut);font-size:20px;padding:4px 8px}
+.fe-pn .ph .x{margin:0 0 0 auto;min-width:44px;min-height:44px;background:none;color:var(--mut);font-size:20px;padding:4px 8px}
 .fe-pn .pb{flex:1;overflow:auto;padding:16px;overscroll-behavior:contain}
 .fe-pn .grp{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
 .fe-pn .rw{display:flex;gap:6px;align-items:flex-start}.fe-pn .rw>*{flex:1;min-width:0}.fe-pn .rw>.x{flex:none}
@@ -162,8 +162,8 @@ dialog.fe-dlg::backdrop{background:rgba(0,0,0,.45)}
 .fe-pn label{margin-top:2px}
 @media (max-width:767px){
   .fe{height:calc(100dvh - 52px)}
-  .fe-top{padding:0 10px;gap:6px}.fe-top a.bk,.fe-top .sep,.fe-top .saved,.fe-top .pen{display:none}.fe-top .nm{flex:1 1 80px;max-width:none}
-  .fe-ban,.fe-ban.wide{left:50%}.fe-kmh{left:calc(86vw + 10px)}
+  .fe-top{padding:8px 10px;gap:6px;flex-wrap:wrap;height:auto;min-height:60px}.fe-top button{padding:0 12px}.fe-menu{margin-left:auto}.fe-top a.bk,.fe-top .sep,.fe-top .saved,.fe-top .pen{display:none}.fe-top .nm{flex:1 1 200px;max-width:none}
+  .fe-ban,.fe-ban.wide{left:50%}.fe-kmh{left:calc(86vw + 4px)}
   .fe-zoom{right:12px}.fe-help{right:12px;bottom:20px}
   .fe-pn{top:auto;left:0;width:auto;height:62%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.15)}
   .fe-add{top:auto;bottom:20px;right:62px}
@@ -457,7 +457,7 @@ function renderTop() {
   var label = { live: "NO AR", off: "DESLIGADA", draft: "RASCUNHO" }[status];
   var savedText = !CAN ? "Somente leitura" : saveState === "saving" ? "Salvando…" : saveState === "error" ? "Não salvou, tentando de novo" : dirty && status !== "draft" ? "Alterações não publicadas" : "Salvo";
   var menuBox = h("div", { hidden: true });
-  var menu = h("div", { class: "fe-menu" }, [h("button", { class: "ghost", title: "Mais", onclick: function (e) { e.stopPropagation(); menuBox.hidden = !menuBox.hidden; } }, "⋯"), menuBox]);
+  var menu = h("div", { class: "fe-menu" }, [h("button", { class: "ghost", title: "Mais", "aria-label": "Mais", onclick: function (e) { e.stopPropagation(); menuBox.hidden = !menuBox.hidden; } }, "⋯"), menuBox]);
   if (status !== "draft") add(menuBox, h("button", { onclick: toggleLive }, status === "live" ? "Desligar" : "Ligar"));
   if (dirty && status !== "draft") add(menuBox, h("button", { onclick: discard }, "Descartar alterações não publicadas"));
   add(menuBox, h("button", { onclick: function () { undo(); } }, "Desfazer"));
@@ -558,7 +558,7 @@ function card(n) {
     allTrigs().forEach(function (t) {
       body.push(h("div", { class: "trg" + (many && sel === "trigger" && curTrig === t.id ? " cur" : ""), "data-trig": t.id }, trigText(t).concat(t.auto ? [h("small", { class: "auto", text: "Adicionado automaticamente" })] : [])));
     });
-    if (!RO && allTrigs().length < 10) body.push(h("div", { class: "add-trig", text: "+ Novo gatilho" }));
+    if (!RO && allTrigs().length < 10) body.push(h("div", { class: "add-trig", text: "+ Novo gatilho", tabindex: "0", role: "button" }));
     foot = nextRow(n, "Então");
   } else if (n.kind === "message") {
     var sent = st.sent || 0, ports = st.ports || {};
@@ -591,6 +591,24 @@ function card(n) {
   var el = h("div", { class: "nd " + n.kind + (sel === n.id ? " sel" : ""), "data-id": n.id }, [h("span", { class: "in" }), head(n), h("div", { class: "bd" }, body), foot]);
   el.style.left = n.x + "px";
   el.style.top = n.y + "px";
+  el.tabIndex = 0;
+  el.setAttribute("role", "group");
+  el.setAttribute("aria-label", el.querySelector(".hd").textContent + ": Enter abre");
+  el.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (e.target.classList.contains("add-trig")) addTrigger();
+    else select(n.id);
+  });
+  // Focus must not scroll the canvas out from under its own pan: undo that, then pan the step into view.
+  el.addEventListener("focusin", function () {
+    vp.scrollLeft = vp.scrollTop = 0;
+    var a = el.getBoundingClientRect(), b = vp.getBoundingClientRect();
+    if (a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom) return;
+    view.x += b.left + b.width / 2 - a.left - a.width / 2;
+    view.y += b.top + b.height / 2 - a.top - a.height / 2;
+    apply();
+  });
   return el;
 }
 function ruleText(r) {
@@ -710,7 +728,7 @@ function draw() {
     hit.dataset.port = p.e.port;
     gEl.appendChild(hit);
     if (on) {
-      var del = h("button", { class: "edel", title: "Remover esta conexão", onpointerdown: function (ev) { ev.stopPropagation(); }, onclick: function () { removeEdge(p.e.from, p.e.port); } }, "×");
+      var del = h("button", { class: "edel", title: "Remover esta conexão", "aria-label": "Remover esta conexão", onpointerdown: function (ev) { ev.stopPropagation(); }, onclick: function () { removeEdge(p.e.from, p.e.port); } }, "×");
       del.style.left = p.mid.x + "px";
       del.style.top = p.mid.y + "px";
       world.appendChild(del);
@@ -955,7 +973,7 @@ function pick(val, opts, on, a) {
   return e;
 }
 function lbl(t, extra) { return h("label", null, [t, extra || null]); }
-function xBtn(on, title) { return RO ? null : h("button", { class: "x", title: title || "Remover", onclick: function () { on(); changed(true); } }, "×"); }
+function xBtn(on, title) { return RO ? null : h("button", { class: "x", title: title || "Remover", "aria-label": title || "Remover", onclick: function () { on(); changed(true); } }, "×"); }
 function more(t, on, dis) { return RO ? null : h("button", { class: "lnk", disabled: !!dis, onclick: function () { on(); changed(true); } }, t); }
 function tagList() { return h("datalist", { id: "fe-tags" }, B.tags.map(function (t) { return h("option", { value: t }); })); }
 function stageOpts() { var o = {}; B.stages.forEach(function (s) { o[s] = B.stageNames[s] || s; }); return o; }
@@ -1113,7 +1131,7 @@ function renderPanel() {
   var k = n.kind === "trigger" ? { t: "Quando…", ic: "bolt" } : KINDS[n.kind];
   var body = n.kind === "trigger" ? triggerForm() : n.kind === "message" ? messageForm(n) : n.kind === "delay" ? delayForm(n) : n.kind === "condition" ? conditionForm(n) : n.kind === "action" ? actionForm(n) : randomizerForm(n);
   add(panel, [
-    h("div", { class: "ph" }, [h("span", { class: "ic", icon: k.ic }), k.t, h("button", { class: "x", title: "Fechar", onclick: function () { select(null); } }, "×")]),
+    h("div", { class: "ph" }, [h("span", { class: "ic", icon: k.ic }), k.t, h("button", { class: "x", title: "Fechar", "aria-label": "Fechar", onclick: function () { select(null); } }, "×")]),
     h("div", { class: "pb" }, body),
     !RO && n.kind === "trigger" && allTrigs().length > 1 ? h("div", { class: "foot" }, [h("span"), h("button", { class: "dz", onclick: removeTrigger }, "Excluir gatilho")]) : null,
     RO || n.kind === "trigger" ? null : h("div", { class: "foot" }, [
