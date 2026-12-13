@@ -20,7 +20,7 @@ import { ping } from "./live";
 import { sendDraft, type Env } from "./setter";
 import { icon, STAGE_COLOR } from "./theme";
 import { resolveThread, type MediaRow, type Resolved } from "./attachments";
-import { actsHtml, messageHtml, previewText, quoteHtml, THREAD_ASSETS } from "./thread_view";
+import { actsHtml, messageHtml, originOf, previewText, quoteHtml, THREAD_ASSETS } from "./thread_view";
 
 // Marks drafts that are really the owner typing in the inbox, so they don't count as AI messages.
 export const MANUAL_NOTE = "sent by hand from the inbox";
@@ -247,11 +247,11 @@ interface InboxRow extends db.Lead {
   last_text: string | null;
   last_role: string | null;
   last_sender: string | null;
-  waiting: number;
+  unread: number;
   last_at: number | null;
 }
 
-const FILTERS = ["q", "status", "stage", "tag"] as const;
+const FILTERS = ["q", "tab", "status", "stage", "tag"] as const;
 const PAGE = 50;
 
 // The list's filters as a query string, rebuilt from known keys only (it rides along in redirects).
@@ -270,15 +270,18 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
   const status = q.get("status") ?? "";
   const stage = q.get("stage") ?? "";
   const tag = q.get("tag") ?? "";
+  const view = q.get("tab") === "unread" || q.get("tab") === "you" ? q.get("tab")! : "";
   const pageNo = Math.max(0, Math.floor(Number(q.get("p")) || 0));
   // Sorted on leads.last_at (kept current by a trigger on messages), 50 a page: fine at tens of thousands of threads.
   const where = `(?1 = 'admin' OR l.test = 1)
        AND (?2 = '' OR l.username LIKE ?2 OR l.first_name LIKE ?2 OR l.members LIKE ?2)
        AND (?3 = '' OR l.status = ?3) AND (?4 = '' OR l.stage = ?4)
-       AND (?5 = '' OR EXISTS (SELECT 1 FROM lead_tags WHERE subscriber_id = l.subscriber_id AND tag = ?5))`;
-  const args = [who, search ? `%${search}%` : "", status, stage, tag] as const;
+       AND (?5 = '' OR EXISTS (SELECT 1 FROM lead_tags WHERE subscriber_id = l.subscriber_id AND tag = ?5))
+       AND (?6 = '' OR l.subscriber_id = ?8 OR (?6 = 'unread' AND ${db.unread("l")}) OR (?6 = 'you' AND ${db.needsYou("l", "?7")}))`;
+  // ?8: the open thread stays listed in its tab after it's read or answered.
+  const args = [who, search ? `%${search}%` : "", status, stage, tag, view, aiOn ? 1 : 0, lead?.subscriber_id ?? ""] as const;
   const { results } = await env.DB.prepare(
-    `SELECT l.*, m.text AS last_text, m.role AS last_role, m.sender AS last_sender, m.created_at AS last_at, ${db.leadSpokeLast("l")} AS waiting
+    `SELECT l.*, m.text AS last_text, m.role AS last_role, m.sender AS last_sender, m.created_at AS last_at, ${db.unread("l")} AS unread
      FROM leads l LEFT JOIN messages m ON m.id = COALESCE(l.last_msg_id, (SELECT MAX(id) FROM messages WHERE subscriber_id = l.subscriber_id))
      WHERE ${where}
      ORDER BY COALESCE(l.last_at, l.created_at) DESC LIMIT ${PAGE + 1} OFFSET ${pageNo * PAGE}`,
@@ -300,29 +303,24 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
         .all<{ tag: string }>();
 
   const fq = filterQs(q);
-  const chipHref = (k: "status" | "stage" | "", v: string) => {
-    const p = new URLSearchParams();
-    if (search) p.set("q", search);
-    if (tag) p.set("tag", tag);
-    if (k) p.set(k, v);
-    return `/admin/inbox${p.toString() ? `?${p}` : ""}`;
-  };
-  const tab = (text: string, k: "status" | "", v: string, on: boolean) => `<a class="${on ? "on" : ""}" href="${esc(chipHref(k, v))}"${on ? ' aria-current="true"' : ""}>${text}</a>`;
-  const tabs = [
-    tab("Todas", "", "", !status),
-    tab("Ativas", "status", "active", status === "active"),
-    tab("Pausadas", "status", "paused", status === "paused"),
-    tab("Sinalizadas", "status", "flagged", status === "flagged"),
-    tab("Concluídas", "status", "done", status === "done"),
-  ].join("");
-  // Stage options open the same URLs the stage chips did; "Any stage" keeps the status tab.
-  const stageSelect = `<select aria-label="Etapa" onchange="location.href=this.value"><option value="${esc(chipHref(status ? "status" : "", status))}">Qualquer etapa</option>${STAGES.map(
-    (s) => `<option value="${esc(chipHref("stage", s))}"${stage === s ? " selected" : ""}>${stageName(s)}</option>`,
-  ).join("")}</select>`;
+  const current = { q: search, tab: view, status, stage, tag };
+  const listHref = (over: Partial<typeof current>) => `/admin/inbox${filterQs(new URLSearchParams({ ...current, ...over }))}`;
+  // The hidden inputs that carry the other filters through a GET form.
+  const carry = (own: string) =>
+    FILTERS.filter((k) => k !== own && current[k])
+      .map((k) => `<input type="hidden" name="${k}" value="${esc(current[k])}">`)
+      .join("");
+  const tabs = [["", "Todas"], ["unread", "Não lidas"], ["you", "Precisam de você"]]
+    .map(([v, text]) => `<a class="${view === v ? "on" : ""}" href="${esc(listHref({ tab: v, status: "", stage: "" }))}"${view === v ? ' aria-current="true"' : ""}>${text}</a>`)
+    .join("");
+  const select = (label: string, key: "status" | "stage", any: string, options: [string, string][]) =>
+    `<select aria-label="${label}" onchange="location.href=this.value"><option value="${esc(listHref({ [key]: "" }))}">${any}</option>${options
+      .map(([v, text]) => `<option value="${esc(listHref({ [key]: v }))}"${current[key] === v ? " selected" : ""}>${text}</option>`)
+      .join("")}</select>`;
+  const statusSelect = select("Status", "status", "Qualquer status", Object.entries(STATUS_NAME));
+  const stageSelect = select("Etapa", "stage", "Qualquer etapa", STAGES.map((s) => [s, stageName(s)]));
   const tagSelect = allTags.length
-    ? `<form method="get">${search ? `<input type="hidden" name="q" value="${esc(search)}">` : ""}${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
-        stage ? `<input type="hidden" name="stage" value="${esc(stage)}">` : ""
-      }<select name="tag" aria-label="Etiqueta" onchange="this.form.submit()"><option value="">Qualquer etiqueta</option>${allTags
+    ? `<form method="get">${carry("tag")}<select name="tag" aria-label="Etiqueta" onchange="this.form.submit()"><option value="">Qualquer etiqueta</option>${allTags
         .map((t) => `<option${t.tag === tag ? " selected" : ""}>${esc(t.tag)}</option>`)
         .join("")}</select></form>`
     : "";
@@ -335,13 +333,12 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
       const ai = group ? "Grupo" : aiState(aiOn, l.status);
       // IA ligada / IA desligada just repeat the master switch, so only screen readers get them; Paused/Flagged/Closed show.
       const aiCls = group ? "group" : l.status === "flagged" ? "flagged" : l.status === "done" ? "closed" : ai.startsWith("IA") ? "sr" : "paused";
-      const waiting = l.waiting === 1 && l.status !== "done"; // a handoff's hold-on line still leaves them waiting
-      return `<a class="conv${lead?.subscriber_id === l.subscriber_id ? " on" : ""}${waiting ? " unread" : ""}" href="/admin/inbox/${esc(l.subscriber_id)}${esc(fq)}"><span class="avw">${group ? groupAvatar() : avatar(l)}${
+      return `<a class="conv${lead?.subscriber_id === l.subscriber_id ? " on" : ""}${l.unread ? " unread" : ""}" href="/admin/inbox/${esc(l.subscriber_id)}${esc(fq)}"><span class="avw">${group ? groupAvatar() : avatar(l)}${
         windowLeft(l, now) ? '<i class="wo" title="Janela de resposta aberta"></i>' : ""
       }</span>
         <div class="grow"><div class="top1"><b>${group ? groupName(group) : nameOf(l)}</b>${group ? "" : stageTag(l.stage)}</div>
         <div class="prev"><span class="ai ${aiCls}">${ai}</span><span class="txt">${last}</span>${l.last_at ? `<span class="when">${ago(now - l.last_at)}</span>` : ""}</div></div>${
-          waiting ? '<i class="ud" title="Aguardando resposta"><span class="sr">Aguardando resposta</span></i>' : ""
+          l.unread ? '<i class="ud" title="Não lida"><span class="sr">Não lida</span></i>' : ""
         }</a>`;
     })
     .join("");
@@ -350,11 +347,11 @@ export async function inboxPage(env: Env, who: Role, q: URLSearchParams, now: nu
     <p class="lh-n">As DMs funcionam em uma conta do Instagram. As outras contas só publicam.</p>
     <nav class="tabs" aria-label="Filtro">${tabs}</nav>
     <form method="get" class="srch">${icon("search")}
-    <input name="q" value="${esc(search)}" placeholder="Buscar @usuário" aria-label="Buscar">${status ? `<input type="hidden" name="status" value="${esc(status)}">` : ""}${
-      stage ? `<input type="hidden" name="stage" value="${esc(stage)}">` : ""
-    }${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ""}</form>
-    <div class="count"><span>${total === null ? "" : `${total.toLocaleString("pt-BR")} conversa${total === 1 ? "" : "s"}`}</span><span class="fl">${stageSelect}${tagSelect}</span></div></div>
-    <div class="convs">${rows || '<div class="empty" style="padding:16px 24px">Nenhuma conversa encontrada.</div>'}${pager(q, pageNo, more)}</div></section>`;
+    <input name="q" value="${esc(search)}" placeholder="Buscar @usuário" aria-label="Buscar">${carry("q")}</form>
+    <div class="count"><span>${total === null ? "" : `${total.toLocaleString("pt-BR")} conversa${total === 1 ? "" : "s"}`}</span><span class="fl">${statusSelect}${stageSelect}${tagSelect}</span></div></div>
+    <div class="convs">${rows || `<div class="empty" style="padding:16px 24px">${
+      view === "unread" ? "Nenhuma conversa não lida." : view === "you" ? "Ninguém esperando por você." : "Nenhuma conversa encontrada."
+    }</div>`}${pager(q, pageNo, more)}</div></section>`;
 
   const body = lead
     ? await threadPanes(env, lead, now, q.get("msg"), fq)
@@ -397,6 +394,7 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     .bind(lead.subscriber_id)
     .first();
   const typing = aiWorking(lead, now) || Boolean(sending);
+  const origin = db.isGroup(lead.subscriber_id) ? null : await originOf(env.DB, lead.subscriber_id);
   const left = windowLeft(lead, now);
   const paused = lead.status !== "active";
   const soloOn = lead.ai_on === 1 && !paused; // AI on for just this thread while the master switch is off
@@ -461,14 +459,18 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
     .map((t) => `<span class="chip">${esc(t.tag)}<button formaction="/admin/inbox/${id}/untag" name="tag" value="${esc(t.tag)}" title="Remover" aria-label="Remover etiqueta ${esc(t.tag)}">×</button></span>`)
     .join("");
 
+  // With the master switch on the button pauses this thread; with it off it turns the AI on (or off) just here.
+  const aiButton = (action: string, title: string, text: string) => `<button class="aitog" formaction="/admin/inbox/${id}/${action}" title="${title}">${text}</button>`;
   const aiToggle = group
     ? ""
     : `<form method="post">${keep}${
         env.AUTOPILOT === "true"
-          ? `<button class="aitog" formaction="/admin/inbox/${id}/${paused ? "resume" : "pause"}" title="${paused ? "Religar a IA nesta conversa" : "Parar a IA nesta conversa"}">
-      <span class="tog${paused ? "" : " on"}"></span><span class="lbl">${paused ? "Pausada aqui" : "IA ligada"}</span></button>`
-          : `<button class="aitog" formaction="/admin/inbox/${id}/ai" title="${soloOn ? "Desligar a IA nesta conversa" : "A chave geral está desligada: ligar a IA só nesta conversa"}">
-      <span class="tog${soloOn ? " on" : ""}"></span><span class="lbl">${soloOn ? "IA ligada aqui" : "IA desligada · ligar aqui"}</span></button>`
+          ? paused
+            ? aiButton("resume", "Religar a IA nesta conversa", "Retomar IA")
+            : aiButton("pause", "Parar a IA nesta conversa", "Pausar IA")
+          : soloOn
+            ? aiButton("ai", "Desligar a IA nesta conversa", "Pausar IA")
+            : aiButton("ai", "A chave geral está desligada: ligar a IA só nesta conversa", "Ligar IA aqui")
       }</form>`;
   // Instagram's Send API only reaches one person, so a group is read-only here.
   const compose = group
@@ -485,11 +487,11 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
   const thread = `<section class="pane ib-thread">
   <div class="th-head"><a class="back ibtn" href="/admin/inbox${esc(fq)}" aria-label="Voltar para a caixa de entrada">${icon("back", 26, 2)}</a>
     <a class="who" onclick="info()" title="Detalhes">${group ? groupAvatar() : avatar(lead)}<div style="min-width:0"><b>${group ? groupName(group) : esc(lead.first_name || lead.username || lead.subscriber_id)}</b>
-    <small>${group ? `Grupo · ${group.length + 1} pessoas` : lead.username ? `@${esc(lead.username)}` : esc(lead.subscriber_id)}${lead.test ? " · teste" : ""}</small></div></a>
+    <small>${group ? `Grupo · ${group.length + 1} pessoas` : lead.username ? `@${esc(lead.username)}` : esc(lead.subscriber_id)}${lead.test ? " · teste" : ""}${origin?.post ? `, via ${esc(origin.label.replace("Comentário", "comentário"))}` : ""}</small></div></a>
     ${aiToggle}
     <button type="button" class="ibtn" onclick="info()" title="Detalhes" aria-label="Detalhes">${icon("info", 24, 1.8)}</button></div>
   ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}
-  <div class="msgs">${msgs || '<div class="placeholder">Nenhuma mensagem ainda.</div>'}${typing ? '<div class="m bot typing" title="A IA está escrevendo"><i></i><i></i><i></i></div>' : ""}</div>
+  <div class="msgs">${origin?.notice ? `<p class="origin">${esc(origin.notice)}</p>` : ""}${msgs || '<div class="placeholder">Nenhuma mensagem ainda.</div>'}${typing ? '<div class="m bot typing" title="A IA está escrevendo"><i></i><i></i><i></i></div>' : ""}</div>
   ${compose}
 </section>`;
 
@@ -515,10 +517,15 @@ async function threadPanes(env: Env, lead: db.Lead, now: number, msg: string | n
   ${stageTag(lead.stage)}</div>
   <div class="sd"><h4>Setter</h4>${kv("IA", aiState(env.AUTOPILOT === "true" || lead.ai_on === 1, lead.status))}${kv("Status", esc(STATUS_NAME[lead.status] ?? lead.status))}${kv("Janela de resposta", left ? hm(left) : "Fechada")}</div>
   ${tagsSec}
+  ${
+    origin
+      ? `<div class="sd"><h4>Origem da conversa</h4>${kv("Origem", esc(origin.label))}${origin.post ? kv("Post", esc(origin.post), " blk") : ""}${kv("Primeira mensagem", `<time data-t="${origin.first_at}"></time>`)}</div>`
+      : ""
+  }
   <div class="sd"><h4>Atividade</h4>${kv("Nota da IA", aiNote ? esc(aiNote.note) : "Nenhuma", aiNote ? " blk" : "")}${kv(
     "Cliques no link",
     clicks?.n ? `${clicks.n}× · há ${ago(now - (clicks.at ?? now))}` : "0",
-  )}${kv("Mensagens", String(history.length))}${kv("Primeiro contato", `<time data-t="${lead.created_at}"></time>`)}</div></div></aside>`;
+  )}${kv("Mensagens", String(history.length))}</div></div></aside>`;
   return thread + side;
 }
 
@@ -563,7 +570,7 @@ function parse(h){return new DOMParser().parseFromString(h,"text/html")}
 function swap(sel,d,keep){var a=document.querySelector(sel),b=d.querySelector(sel);if(!a||!b||a.innerHTML===b.innerHTML||a.contains(document.activeElement))return false;
 var bottom=a.scrollHeight-a.scrollTop-a.clientHeight<80,top=a.scrollTop;a.innerHTML=b.innerHTML;a.scrollTop=keep&&bottom?a.scrollHeight:top;return true}
 function ready(box){if(!box)return;if(window.fmtTimes)fmtTimes(box);if(window.initMsgs)initMsgs(box)}
-function pull(){fetch(location.href,{credentials:"same-origin",headers:{"X-Inbox":"panes"}}).then(function(r){return r.ok?r.text():null}).then(function(h){if(!h)return;
+function pull(){fetch(location.href,{credentials:"same-origin",headers:{"X-Inbox":document.hidden?"peek":"panes"}}).then(function(r){return r.ok?r.text():null}).then(function(h){if(!h)return;
 var d=parse(h);swap(".convs",d,false);swap(".ib-side",d,false);var th=document.querySelector(".th-head form"),nh=d.querySelector(".th-head form");if(th&&nh)th.innerHTML=nh.innerHTML;
 if(!document.querySelector(".msgs .pending")&&swap(".msgs",d,true))ready(document.querySelector(".msgs"))}).finally(function(){busy=false;if(again){again=false;now()}})}
 function now(){if(busy){again=true;return}busy=true;pull()}
@@ -571,18 +578,19 @@ function sock(){try{ws=new WebSocket((location.protocol==="https:"?"wss://":"ws:
 ws.onmessage=function(e){if(e.data==="pong")return;clearTimeout(soon);soon=setTimeout(now,100)};ws.onclose=function(){ws=null;setTimeout(sock,2000)}}
 function tick(){if(document.hidden||busy)return;if(ws&&ws.readyState===1&&Date.now()-polled<15000)return;polled=Date.now();fetch(stampUrl(),{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;
 if(last!==null&&j.v!==last){busy=true;pull()}last=j.v}).catch(function(){})}
-function load(href){var c=cache[href];if(c&&Date.now()-c.t<15000)return c.p;var p=fetch(href,{credentials:"same-origin",headers:{"X-Inbox":"panes"}}).then(function(r){if(!r.ok)throw r;return r.text()});
+function load(href,peek){var c=cache[href];if(c&&Date.now()-c.t<15000)return c.p;var p=fetch(href,{credentials:"same-origin",headers:{"X-Inbox":peek?"peek":"panes"}}).then(function(r){if(!r.ok)throw r;return r.text()});
 cache[href]={t:Date.now(),p:p};p.catch(function(){delete cache[href]});return p}
 function conv(e){var a=e.target.closest&&e.target.closest("a.conv");return a&&a.origin===location.origin?a:null}
 function open(href,push){var ib=document.querySelector(".ib");if(!ib){location.href=href;return}
-document.querySelectorAll(".conv.on").forEach(function(x){x.classList.remove("on")});document.querySelectorAll("a.conv").forEach(function(x){if(x.href===href)x.classList.add("on")});
+document.querySelectorAll(".conv.on").forEach(function(x){x.classList.remove("on")});document.querySelectorAll("a.conv").forEach(function(x){if(x.href!==href)return;x.classList.add("on");
+if(x.classList.contains("unread")){delete cache[href];x.classList.remove("unread");var u=x.querySelector(".ud");if(u)u.remove()}});
 load(href).then(function(h){delete cache[href];var d=parse(h),nb=d.querySelector(".ib");if(!nb)throw 0;
 Array.prototype.slice.call(ib.children).forEach(function(c){if(!c.classList.contains("ib-list"))c.remove()});
 Array.prototype.slice.call(nb.children).forEach(function(c){if(!c.classList.contains("ib-list"))ib.appendChild(document.adoptNode(c))});
 ib.className=nb.className;document.title=d.title;if(push)history.pushState(null,"",href);last=null;
 var box=document.querySelector(".msgs");ready(box);if(box)box.scrollTop=box.scrollHeight}).catch(function(){location.href=href})}
-document.addEventListener("mouseover",function(e){var a=conv(e);if(a)load(a.href)});
-document.addEventListener("touchstart",function(e){var a=conv(e);if(a)load(a.href)},{passive:true});
+document.addEventListener("mouseover",function(e){var a=conv(e);if(a)load(a.href,true)});
+document.addEventListener("touchstart",function(e){var a=conv(e);if(a)load(a.href,true)},{passive:true});
 document.addEventListener("click",function(e){var a=conv(e);if(!a||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();open(a.href,true)});
 window.addEventListener("popstate",function(){open(location.href,false)});
 sock();setInterval(function(){if(ws&&ws.readyState===1)ws.send("ping")},25000);
@@ -755,7 +763,7 @@ export async function consoleRoute(env: Env, req: Request, pathname: string, who
   if (pathname === "/admin/contacts" && req.method === "GET") return contactsPage(env, who, url.searchParams);
   if (pathname === "/admin/profile" && req.method === "GET") return profilePage(env, who);
   if (pathname === "/admin/help" && req.method === "GET") return helpPage(env, who);
-  if (pathname === "/admin/inbox" && req.method === "GET") return inboxPage(env, who, url.searchParams, now, null, req.headers.get("X-Inbox") === "panes");
+  if (pathname === "/admin/inbox" && req.method === "GET") return inboxPage(env, who, url.searchParams, now, null, req.headers.has("X-Inbox"));
   if (pathname === "/admin/live" && req.method === "GET") return Response.json({ v: await liveStamp(env, url.searchParams.get("lead"), now) });
   // The master AI switch in the sidebar: one tap flips autopilot for every thread.
   if (pathname === "/admin/ai" && req.method === "POST") {
@@ -788,7 +796,12 @@ export async function consoleRoute(env: Env, req: Request, pathname: string, who
   const lead = await db.getLead(env.DB, m[1]);
   if (!lead) return new Response("não encontrado", { status: 404 });
   if (who === "review" && !lead.test) return forbidden;
-  if (!m[2]) return req.method === "GET" ? inboxPage(env, who, url.searchParams, now, lead, req.headers.get("X-Inbox") === "panes") : null;
+  if (!m[2]) {
+    if (req.method !== "GET") return null;
+    // "peek" = a hover prefetch or a hidden tab: nobody has seen it. The reviewer login changes nothing.
+    if (who === "admin" && req.headers.get("X-Inbox") !== "peek") await db.markRead(env.DB, lead.subscriber_id);
+    return inboxPage(env, who, url.searchParams, now, lead, req.headers.has("X-Inbox"));
+  }
   if (req.method !== "POST") return null;
 
   const form = await req.formData();

@@ -35,7 +35,7 @@ It stores your key and puts the new script live. `npm run check` then says "AI r
 
 ### 4. Try it on one conversation first
 
-Leave the main switch off. From another Instagram account, DM yourself. Open that conversation in the Inbox and click **AI off · turn on here**. Send another message from the other account and watch the reply.
+Leave the main switch off. From another Instagram account, DM yourself. Open that conversation in the Inbox and click **Ligar IA aqui**. Send another message from the other account and watch the reply.
 
 Read ten or so replies before you trust it. Anything that doesn't sound like you: fix `src/prompt.ts`. Any fact it got wrong or didn't know: add it to `src/knowledge.ts`. Then `npm run setup` again.
 
