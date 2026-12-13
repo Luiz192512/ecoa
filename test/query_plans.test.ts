@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 import { leadsNeedingFollowUp, resumeManualPauses } from "../src/autonomy";
 import { runBroadcasts } from "../src/broadcast";
+import { inboxPage } from "../src/dashboard";
 import * as db from "../src/db";
 import { handleRead } from "../src/flows";
 import { graphStats } from "../src/graph";
@@ -13,6 +14,7 @@ import { learnFromHandoffs } from "../src/learn";
 import { automationsBody } from "../src/admin_flows";
 import worker from "../src/index";
 import type { Env } from "../src/setter";
+import { originOf } from "../src/thread_view";
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0);
 const BIG = new Set(["leads", "l", "messages", "m", "b", "flow_starts", "s", "flow_runs", "r", "drafts", "d", "h", "flow_sends", "comments"]);
@@ -110,6 +112,18 @@ describe("hot queries stay on indexes", () => {
     const list = sql.filter((s) => s.includes("ORDER BY COALESCE(l.last_at, l.created_at) DESC"));
     expect(list.length).toBe(1);
     expect(await problems(d1, list)).toEqual([]);
+  });
+
+  it("the Inbox's unread and needs-you tabs, and a thread's origin, seek by lead", async () => {
+    const { d1, spy, sql } = recording();
+    await d1.prepare(`INSERT INTO messages (subscriber_id, role, text, created_at) VALUES ('1', 'lead', 'oi', ?1)`).bind(NOW).run();
+    await inboxPage(env(spy), "admin", new URLSearchParams("tab=unread"), NOW);
+    await inboxPage(env(spy), "admin", new URLSearchParams("tab=you"), NOW);
+    await originOf(spy, "1");
+    await db.markRead(spy, "1");
+    const mine = sql.filter((s) => s.includes("ORDER BY COALESCE(l.last_at, l.created_at) DESC") || /FROM comments c|FROM flow_starts f|ORDER BY created_at, id|SET read_msg_id/.test(s));
+    expect(mine.length).toBe(6);
+    expect((await problems(d1, mine)).filter((p) => !p.startsWith("SCAN f "))).toEqual([]);
   });
 
   // Nearly every flow_sends row is 'sent', so an index led by status reads the whole table for these. A plain

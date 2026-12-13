@@ -4,6 +4,7 @@
 // be fetched falls back to a plain label. Every string from a message is escaped.
 
 import { esc } from "./admin";
+import { matches } from "./comments";
 import { asEmoji } from "./meta";
 import { inferParts, isPermalink, partsOf, splitText, tagType, threadLink, wantsMedia, type MediaRow, type Part, type Resolved } from "./attachments";
 
@@ -34,6 +35,65 @@ export function previewText(text: string): string {
   if (first === "attachment") return s.text || "Enviou um anexo";
   if (first) return LABEL[first][0];
   return s.text || text;
+}
+
+// Where a conversation came from, from what's already stored: the person's first comment (when it came before the
+// thread's first message), else what that message was, and the automation that answered it.
+export interface Origin {
+  label: string; // "Comentário QUERO", "Mensagem direta"
+  post: string | null; // comment origins only
+  first_at: number;
+  notice: string | null; // plain text for the top of the thread
+}
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+export async function originOf(db: D1Database, subscriberId: string): Promise<Origin | null> {
+  const first = await db
+    .prepare(`SELECT role, text, created_at FROM messages WHERE subscriber_id = ?1 ORDER BY created_at, id LIMIT 1`)
+    .bind(subscriberId)
+    .first<{ role: string; text: string; created_at: number }>();
+  if (!first) return null;
+  const opened = (name: string) => ` A automação ${name} abriu esta conversa.`;
+  const c = await db
+    .prepare(
+      `SELECT c.text, c.media_id, c.status, c.created_at, t.name, t.keyword,
+         EXISTS (SELECT 1 FROM flow_starts f WHERE f.subscriber_id = c.subscriber_id AND f.trigger_id = c.trigger_id) AS ran
+       FROM comments c JOIN triggers t ON t.id = c.trigger_id WHERE c.subscriber_id = ?1 ORDER BY c.created_at LIMIT 1`,
+    )
+    .bind(subscriberId)
+    .first<{ text: string; media_id: string | null; status: string; created_at: number; name: string | null; keyword: string; ran: number }>();
+  if (c && c.created_at <= first.created_at) {
+    const kw = c.keyword.split(",").map((k) => k.trim()).find((k) => k !== "*" && matches(k, c.text));
+    // Only posts published by Ecoa have their caption stored.
+    const caption = c.media_id
+      ? (await db.prepare(`SELECT caption FROM hub_variants WHERE external_id = ?1 LIMIT 1`).bind(c.media_id).first<{ caption: string }>())?.caption
+      : null;
+    const title = caption?.trim() ? cut(caption.trim().split("\n")[0], 60) : null;
+    return {
+      label: kw ? `Comentário ${kw.toUpperCase()}` : "Comentário",
+      post: title ?? "Publicado fora do Ecoa",
+      first_at: first.created_at,
+      notice: `Comentou "${cut(c.text, 80)}" em ${title ? `"${title}"` : "uma publicação"}.${c.status === "sent" || c.ran ? opened(c.name || c.keyword) : ""}`,
+    };
+  }
+  if (first.role !== "lead") return { label: "Mensagem enviada pela conta", post: null, first_at: first.created_at, notice: null };
+  const s = splitText(first.text);
+  const tag = s.tags[0] ? tagType(s.tags[0].tag) : null;
+  const run = await db
+    .prepare(
+      `SELECT t.name, t.keyword FROM flow_starts f JOIN triggers t ON t.id = f.trigger_id
+       WHERE f.subscriber_id = ?1 AND f.trigger_id > 0 AND f.created_at BETWEEN ?2 AND ?3 ORDER BY f.created_at LIMIT 1`,
+    )
+    .bind(subscriberId, first.created_at - 60_000, first.created_at + 10 * 60_000)
+    .first<{ name: string | null; keyword: string }>();
+  const [label, did] =
+    tag === "story_prefix"
+      ? ["Resposta a story", "Respondeu ao seu story."]
+      : tag === "story_mention"
+        ? ["Menção em story", "Mencionou você no story."]
+        : ["Mensagem direta", run ? `Mandou "${cut(s.text || previewText(first.text), 80)}" por DM.` : null];
+  return { label: label!, post: null, first_at: first.created_at, notice: did ? did + (run ? opened(run.name || run.keyword) : "") : null };
 }
 
 const ICON = {
@@ -226,6 +286,7 @@ export const THREAD_ASSETS = `<style>
 @keyframes mflash{0%,35%{filter:brightness(1.4)}100%{filter:none}}
 .acts{position:absolute;top:50%;transform:translateY(-50%);display:flex;opacity:0;pointer-events:none;gap:2px;white-space:nowrap}
 .msgs{overflow-x:hidden}
+.origin{align-self:center;max-width:46ch;margin:0 0 8px;text-align:center;font-size:12px;line-height:16px;color:var(--mut);overflow-wrap:anywhere}
 .m.lead .acts{left:100%;padding-left:6px}.m.bot .acts{right:100%;padding-right:6px}
 .m:hover .acts,.acts:focus-within,.acts.open{opacity:1;pointer-events:auto}
 .acts button{display:grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border-radius:50%;background:none;color:var(--mut);border:0;cursor:pointer}

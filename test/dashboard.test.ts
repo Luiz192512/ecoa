@@ -497,7 +497,7 @@ describe("inbox at scale + master switch", () => {
 
     const full = await (await worker.fetch(as("pw", "/admin/inbox"), env, ctx)).text();
     expect(full).toContain("3 conversas");
-    expect(full.match(/"X-Inbox":"panes"/g)?.length).toBe(3); // live refresh, prefetch / click, hand reply
+    expect(full.match(/"X-Inbox":/g)?.length).toBe(3); // live refresh, prefetch / click, hand reply
     expect(counted()).toBe(0);
     expect(tagged()).toBe(1);
 

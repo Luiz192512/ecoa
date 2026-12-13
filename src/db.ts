@@ -191,6 +191,20 @@ export const leadSpokeLast = (l: string) => {
       AND h.after_message_id = ${last} AND instr(h.bubbles, json_quote(b.text)) > 0)))`;
 };
 
+// SQL: the newest message is theirs and the owner hasn't opened the thread since (migrations/hub_5_inbox.sql).
+export const unread = (l: string) =>
+  `(${l}.last_msg_id > COALESCE(${l}.read_msg_id, 0) AND (SELECT role FROM messages WHERE id = ${l}.last_msg_id) = 'lead')`;
+
+// SQL: waiting on the owner. Flagged, or they spoke last and the AI won't answer (paused, off for this thread, friend).
+// `aiOn` is a bound parameter: 1 with the master switch on. Groups can't be answered from here.
+export const needsYou = (l: string, aiOn: string) =>
+  `(${l}.members IS NULL AND ${l}.status != 'done' AND (${l}.status = 'flagged' OR (${leadSpokeLast(l)} AND (${l}.status = 'paused'
+     OR (${aiOn} = 0 AND COALESCE(${l}.ai_on, 0) != 1) OR EXISTS (SELECT 1 FROM lead_tags WHERE subscriber_id = ${l}.subscriber_id AND tag = 'friend')))))`;
+
+export async function markRead(db: D1Database, subscriberId: string): Promise<void> {
+  await db.prepare(`UPDATE leads SET read_msg_id = last_msg_id WHERE subscriber_id = ?1 AND read_msg_id IS NOT last_msg_id`).bind(subscriberId).run();
+}
+
 // Active leads whose thread ends on an unanswered lead message with no draft yet, quiet for `quietMs`,
 // still inside the 24h window. A handoff doesn't count as an answer: a lead with one is active again only after a resume.
 export async function leadsNeedingDraft(db: D1Database, now: number, quietMs: number, onlyAiOn = false): Promise<Lead[]> {
