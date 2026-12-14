@@ -160,6 +160,10 @@ async function syncThread(env: Env, token: string, other: { id: string; username
     await saveParts(env.DB, m.id, partsFromApi(m).filter((p) => p.type !== "unsupported" || !m.message));
     added++;
   }
+  // A thread with only our messages never reaches recordInbound, so its name is saved here.
+  if (other.username && !lead?.username) {
+    await env.DB.prepare(`UPDATE leads SET username = ?2 WHERE subscriber_id = ?1 AND username IS NULL`).bind(other.id, other.username).run();
+  }
   if (added) console.log(`sync: recorded ${added} missed message(s) for ${other.username ?? other.id}`);
   return added;
 }

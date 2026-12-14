@@ -35,6 +35,7 @@ import { runInsights } from "./hub/insights";
 import type { HubEnv, PublishJob } from "./hub/types";
 
 export { LiveHub } from "./live";
+export { ConversasCurbside } from "./conversas";
 
 async function handleMeta(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
