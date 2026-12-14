@@ -2,6 +2,17 @@
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { vi } from "vitest";
+
+// workerd's own module doesn't exist under Node. Import this file before src/index so the stand-in is registered first.
+vi.mock("cloudflare:workers", () => ({
+  WorkerEntrypoint: class {
+    constructor(
+      protected ctx: unknown,
+      protected env: unknown,
+    ) {}
+  },
+}));
 
 class Stmt {
   constructor(private db: DatabaseSync, private sql: string, private params: unknown[] = []) {}

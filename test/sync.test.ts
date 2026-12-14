@@ -73,6 +73,18 @@ const oldMid = (k = KEY) => b64("ig_d") + b64("\x01\xb5}item:1:IGMessageID:" + k
 const newMid = (k = KEY) => b64("new_ig_dm_") + b64("itd\x05IGMessageID:" + k);
 
 describe("missed-DM sync", () => {
+  it("saves the username of a thread that only has our messages, keeping one already saved", async () => {
+    const env = await connected();
+    threads = [{ updated: T0, lead: LEAD, msgs: [{ id: "m1", at: T0, from: ME, text: "hi there" }] }];
+    await syncRecent(env, T0 + MIN);
+    expect((await db.getLead(env.DB, LEAD))?.username).toBe("lead.handle");
+
+    await env.DB.prepare(`UPDATE leads SET username = 'kept.handle' WHERE subscriber_id = ?1`).bind(LEAD).run();
+    threads[0].updated = T0 + 2 * MIN;
+    await syncRecent(env, T0 + 3 * MIN);
+    expect((await db.getLead(env.DB, LEAD))?.username).toBe("kept.handle");
+  });
+
   it("appends only the missing tail of a thread, in order, without duplicating what the webhook already saved", async () => {
     const env = await connected();
     await db.recordInbound(env.DB, { subscriber_id: LEAD, username: "lead.handle", first_name: null, text: "hey", mid: "m1" }, T0);

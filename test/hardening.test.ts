@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { makeD1 } from "./d1shim";
 import worker from "../src/index";
 import { sessionCookie } from "../src/session";
 import { clickRef } from "../src/flows";
-import { makeD1 } from "./d1shim";
 import type { Env } from "../src/setter";
 
 const makeEnv = () => ({ DB: makeD1(), ADMIN_PASSWORD: "right", REVIEW_PASSWORD: "", META_APP_SECRET: "s", INBOUND_SECRET: "i", SKOOL_LINK: "https://x.co" }) as unknown as Env;
