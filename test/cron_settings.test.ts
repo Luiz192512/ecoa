@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 import * as db from "../src/db";
-import { Settings } from "../src/settings";
+import { LOGIN_KEYS, PAGE_KEYS, readKeys, Settings } from "../src/settings";
 import { syncComments } from "../src/comment_sync";
 import type { Env } from "../src/setter";
 import { idleInstall, MIN, runCron, watch } from "./cron_helpers";
@@ -107,6 +107,25 @@ describe("the cron's one read of settings", () => {
     const row = await d1.prepare(`SELECT kind, detail FROM errors WHERE kind = 'settings snapshot'`).first<{ kind: string; detail: string }>();
     expect(row?.detail).toContain("hidden by the test");
     expect(w.seen.some((s) => /FROM leads l/.test(s))).toBe(true); // the setter still ran
+  });
+
+  it("every key login and ensurePage read is one the snapshot loads", async () => {
+    const snap = await Settings.load(makeD1());
+    for (const k of [...LOGIN_KEYS, ...PAGE_KEYS]) expect(snap.holds(k), k).toBe(true);
+  });
+
+  it("readKeys asks the database for a key the snapshot did not load, and reads the loaded ones from it", async () => {
+    const d1 = makeD1();
+    await db.setSetting(d1, "ig_token", "IGAAtest");
+    await db.setSetting(d1, "some_new_key", "v");
+    const snap = await Settings.load(d1);
+    await db.setSetting(d1, "ig_token", "changed-after-load"); // the snapshot answers with what it loaded
+    const w = watch(d1);
+    const s = await readKeys(w.spy, ["ig_token", "some_new_key", "unset_key"], snap);
+    expect([s.get("ig_token"), s.get("some_new_key"), s.get("unset_key")]).toEqual(["IGAAtest", "v", undefined]);
+    expect(w.seen).toHaveLength(1);
+    expect(w.seen[0]).toContain("?2");
+    expect(w.seen[0]).not.toContain("?3"); // one list of the two keys the snapshot lacks
   });
 
   it("the failing steps in the snapshot are the ones with a streak", async () => {

@@ -17,7 +17,7 @@ import { authorizeUrl, exchangeCode, exchangeUnified, graph, graphUnheld, fetchP
 import { applyUpdate, mediaRoute, saveParts, saveReplyTo } from "./attachments";
 import { legalPage } from "./pages";
 import { saveProfile } from "./profiles";
-import { Settings, withSettings } from "./settings";
+import { LOGIN_KEYS, PAGE_KEYS, readKeys, Settings, withSettings } from "./settings";
 import { FAVICON, FAVICON_SVG } from "./theme";
 import { syncJoins } from "./joins";
 import { syncRoster } from "./roster";
@@ -95,21 +95,11 @@ async function handleMeta(req: Request, env: Env, ctx: ExecutionContext): Promis
   return new Response("ok");
 }
 
-// `keys` as they are now: from the cron's snapshot, which loads them at the start of the run (src/settings.ts, add a key
-// there when one is added here), or from one query when there is no snapshot.
-async function readKeys(env: Env, keys: string[], snap?: Settings): Promise<{ get(key: string): string | undefined }> {
-  if (snap) return { get: (key) => snap.peek(key) };
-  const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map((_, i) => `?${i + 1}`).join(", ")})`)
-    .bind(...keys)
-    .all<{ key: string; value: string }>();
-  return new Map(results.map((r) => [r.key, r.value]));
-}
-
 // The account id a Unified login token addresses in place of "me" (src/meta.ts), set before anything calls Instagram.
 // An install that never uses Unified login reads nothing for it.
 // Also Meta's rate-limit hold and the last busy reading (src/meta.ts), the same one query.
 async function login(env: Env, snap?: Settings): Promise<void> {
-  const s = await readKeys(env, ["ig_token", "ig_account_id", "ig_token_previous", "meta_hold", "meta_usage", "page_id", "page_token", "page_route"], snap);
+  const s = await readKeys(env.DB, LOGIN_KEYS, snap);
   const unified = Boolean(env.META_LOGIN_CONFIG_ID);
   useAccount(unified ? (s.get("ig_account_id") ?? null) : null);
   // Messages go out through the account's Facebook Page once it's known (`page` in src/meta.ts); setting page_route = off sends them on the account again.
@@ -144,7 +134,7 @@ async function keepPage(env: Env, p: Page | null | undefined): Promise<void> {
 const savePage = async (env: Env, token: string, accountId: string): Promise<void> => keepPage(env, await findPage(token, accountId));
 async function ensurePage(env: Env, now: number, snap?: Settings): Promise<void> {
   if (!env.META_LOGIN_CONFIG_ID) return;
-  const s = await readKeys(env, ["ig_token", "ig_account_id", "page_token", "page_checked_at"], snap);
+  const s = await readKeys(env.DB, PAGE_KEYS, snap);
   const [token, account] = [s.get("ig_token"), s.get("ig_account_id")];
   if (!token || !unifiedToken(token) || !account || s.get("page_token") || now - Number(s.get("page_checked_at") ?? 0) < 10 * 60_000) return;
   await savePage(env, token, account);

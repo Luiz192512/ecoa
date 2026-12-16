@@ -85,6 +85,11 @@ const CRON_KEYS = [
 ] as const;
 const AT_LOGIN = ["ig_token_previous", "meta_hold", "meta_usage", "page_id", "page_token", "page_route", "page_checked_at"] as const;
 const HELD: ReadonlySet<string> = new Set([...KEYS, ...CRON_KEYS]);
+const LOADED: ReadonlySet<string> = new Set([...HELD, ...AT_LOGIN]);
+
+// What src/index.ts reads at the start of a run (login, ensurePage): each must be in HELD or AT_LOGIN.
+export const LOGIN_KEYS = ["ig_token", "ig_account_id", "ig_token_previous", "meta_hold", "meta_usage", "page_id", "page_token", "page_route"];
+export const PAGE_KEYS = ["ig_token", "ig_account_id", "page_token", "page_checked_at"];
 
 export class Settings {
   private constructor(
@@ -97,7 +102,7 @@ export class Settings {
 
   // One SELECT: the keys above, and the cron_fail range (a seek on the key; ';' follows ':') for the failing steps.
   static async load(d1: D1Database): Promise<Settings> {
-    const keys = [...HELD, ...AT_LOGIN];
+    const keys = [...LOADED];
     const { results } = await d1
       .prepare(
         `SELECT key, value FROM settings WHERE key IN (${keys.map((_, i) => `?${i + 1}`).join(", ")})
@@ -114,7 +119,12 @@ export class Settings {
     return new Settings(d1, rows, failing);
   }
 
-  // What the snapshot holds for a key, without asking the database (undefined = not set, or not a key it holds).
+  // Whether the snapshot loaded this key at all: `peek` is undefined both for a key that is not set and one it never loaded.
+  holds(key: string): boolean {
+    return LOADED.has(key);
+  }
+
+  // What the snapshot has for a key, without asking the database (undefined = not set, or not loaded: see `holds`).
   peek(key: string): string | undefined {
     return this.rows.get(key);
   }
@@ -132,4 +142,19 @@ export class Settings {
   remember(key: string, value: string): void {
     if (HELD.has(key)) this.rows.set(key, value);
   }
+}
+
+// `keys` as they are now, for a `.get(key)`: what the snapshot loaded comes from it, anything else (and every key when
+// there is no snapshot) from one query.
+export async function readKeys(d1: D1Database, keys: string[], snap?: Settings): Promise<{ get(key: string): string | undefined }> {
+  const asked = snap ? keys.filter((k) => !snap.holds(k)) : keys;
+  const rows = new Map<string, string>();
+  if (asked.length) {
+    const { results } = await d1
+      .prepare(`SELECT key, value FROM settings WHERE key IN (${asked.map((_, i) => `?${i + 1}`).join(", ")})`)
+      .bind(...asked)
+      .all<{ key: string; value: string }>();
+    for (const r of results) rows.set(r.key, r.value);
+  }
+  return { get: (key) => (snap?.holds(key) ? snap.peek(key) : rows.get(key)) };
 }
