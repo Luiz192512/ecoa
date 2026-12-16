@@ -1,5 +1,5 @@
 // Usernames, names and profile pictures for the inbox. Instagram's CDN picture URLs expire, so they're linked (never
-// stored as images) and looked up again every few days, newest threads first, a batch per cron tick.
+// stored as images) and looked up again every few days, a batch per cron tick: people never looked up first, newest thread first, then the oldest lookups.
 
 import * as db from "./db";
 import { fetchProfile, metaBusy, unifiedToken } from "./meta";
@@ -32,9 +32,12 @@ export async function refreshProfiles(env: Env, now: number): Promise<void> {
   )
     .bind(limit)
     .all<{ subscriber_id: string }>();
-  const { results: stale } = await env.DB.prepare(`SELECT subscriber_id FROM leads WHERE profile_at < ?1 AND members IS NULL ORDER BY profile_at LIMIT ?2`)
-    .bind(now - STALE_MS, limit - fresh.length)
-    .all<{ subscriber_id: string }>();
+  const room = limit - fresh.length;
+  const stale = room > 0
+    ? (await env.DB.prepare(`SELECT subscriber_id FROM leads WHERE profile_at < ?1 AND members IS NULL ORDER BY profile_at LIMIT ?2`)
+        .bind(now - STALE_MS, room)
+        .all<{ subscriber_id: string }>()).results
+    : [];
   for (const { subscriber_id } of [...fresh, ...stale]) {
     if (metaBusy(Date.now(), "lookup")) break; // what's left of that budget is for people writing in right now
     await saveProfile(env.DB, subscriber_id, await fetchProfile(token, subscriber_id), now);

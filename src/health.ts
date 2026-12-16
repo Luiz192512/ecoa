@@ -99,9 +99,10 @@ export async function webhookSeen(d1: D1Database, now: number): Promise<void> {
 }
 
 // The steps with a failure streak running, read once per cron run and handed to every cronStep, so the ones that were
-// fine don't each ask the database.
+// fine don't each ask the database. The key range (';' follows ':') is a seek on the settings key, where LIKE would scan
+// a table that also holds one login_fail row per address.
 export async function failingSteps(d1: D1Database): Promise<Set<string>> {
-  const { results } = await d1.prepare(`SELECT key FROM settings WHERE key LIKE 'cron_fail:%' AND value != '0'`).all<{ key: string }>();
+  const { results } = await d1.prepare(`SELECT key FROM settings WHERE key >= 'cron_fail:' AND key < 'cron_fail;' AND value != '0'`).all<{ key: string }>();
   return new Set(results.map((r) => r.key.slice("cron_fail:".length)));
 }
 
