@@ -34,7 +34,7 @@ O "antes" a 200 mil usa os números do relatório 02, não foi rodado de novo. A
 
 Veredito: **APROVADO COM RESSALVAS**. Sem achados críticos nem altos. Achados:
 
-- **M1 (média), decisão sua:** o `refreshProfiles` agora atende primeiro todos os leads nunca consultados e só depois os vencidos, do `profile_at` mais antigo. Se um post viral ou uma importação criar milhares de leads sem perfil, os leads ativos do Inbox podem ficar horas ou dias com foto vencida (a URL do CDN expira). Opções: reservar parte do lote (por exemplo um quarto) para vencidos, ou uma terceira busca de vencidos com conversa recente. Não alterei, porque muda a prioridade que você conhece melhor.
+- **M1 (média):** o `refreshProfiles` atendia primeiro todos os leads nunca consultados e só depois os vencidos, o que podia deixar leads ativos com foto vencida num post viral ou numa importação. Você decidiu reservar parte do lote: um quarto de cada lote (10 de 40, 2 de 10 no Unified login) vai para os vencidos mais antigos, e a sobra de um lado vai para o outro. Corrigido no commit seguinte a este relatório, com dois testes novos (inundação de leads novos e troca de sobra); 652 testes passando.
 - **B1 e B4:** corrigidos em `e79a68c`.
 - **B2 (baixa):** se duas execuções do cron se sobrepõem, um sucesso pode não zerar o contador de falhas até a execução seguinte. Aceito e anotado.
 - **B3 (baixa):** são 4 índices novos em `leads`, e o D1 cobra escrita de índice como linha escrita. Medir as linhas escritas por dia antes e depois do deploy.
@@ -42,10 +42,9 @@ Veredito: **APROVADO COM RESSALVAS**. Sem achados críticos nem altos. Achados:
 
 ## O que você precisa fazer
 
-1. Decidir o M1.
-2. Testar `migrations/perf_1_indexes.sql` em um D1 real antes de aplicar (o D1 remoto usa estatísticas próprias e pode escolher outro índice). Aplique por `npm run update` quando decidir. Nada foi aplicado em remoto.
-3. Conferir se `REVIEW_PASSWORD` está definido em produção. Com o S1 corrigido o bloqueio de 10 tentativas passa a funcionar mesmo sem ele.
-4. Revisar a branch e abrir o pull request quando quiser. Nada foi mesclado.
+1. Testar `migrations/perf_1_indexes.sql` em um D1 real antes de aplicar (o D1 remoto usa estatísticas próprias e pode escolher outro índice). Aplique por `npm run update` quando decidir. Nada foi aplicado em remoto.
+2. Conferir se `REVIEW_PASSWORD` está definido em produção. Com o S1 corrigido o bloqueio de 10 tentativas passa a funcionar mesmo sem ele.
+3. Revisar a branch e abrir o pull request quando quiser. Nada foi mesclado.
 
 ## Não verificado
 

@@ -42,7 +42,7 @@ describe("refreshProfiles", () => {
     expect(looked).toEqual(["new-null", "old-null", "stale"]);
   });
 
-  it("does at most 40 lookups a minute, never-looked-up leads before stale ones, the stalest of those first", async () => {
+  it("does at most 40 lookups a minute, never-looked-up first, the stalest of the stale ones first", async () => {
     const { env, lead } = await setup();
     for (let i = 0; i < 38; i++) await lead(`n${i}`, NOW - i * 1000);
     await lead("s-a", NOW, { profile_at: NOW - 5 * DAY });
@@ -50,20 +50,38 @@ describe("refreshProfiles", () => {
     await lead("s-c", NOW, { profile_at: NOW - 7 * DAY });
     await refreshProfiles(env, NOW);
     expect(looked).toHaveLength(40);
-    expect(looked.slice(0, 38)).toEqual(Array.from({ length: 38 }, (_, i) => `n${i}`));
-    expect(looked.slice(38)).toEqual(["s-b", "s-c"]);
+    expect(looked.slice(0, 37)).toEqual(Array.from({ length: 37 }, (_, i) => `n${i}`));
+    expect(looked.slice(37)).toEqual(["s-b", "s-c", "s-a"]);
 
     looked = [];
     await refreshProfiles(env, NOW + 60_000); // what's left, and nothing twice
-    expect(looked).toEqual(["s-a"]);
+    expect(looked).toEqual(["n37"]);
   });
 
-  it("with 40 or more never looked up, stale leads wait for the next minute", async () => {
+  it("a flood of never-looked-up leads can't starve the stale ones: a quarter of the batch is theirs", async () => {
     const { env, lead } = await setup();
     for (let i = 0; i < 45; i++) await lead(`n${i}`, NOW - i * 1000);
-    await lead("stale", NOW, { profile_at: NOW - 9 * DAY });
+    for (let i = 0; i < 15; i++) await lead(`s${i}`, NOW, { profile_at: NOW - (20 - i) * DAY });
     await refreshProfiles(env, NOW);
     expect(looked).toHaveLength(40);
-    expect(looked).not.toContain("stale");
+    expect(looked.slice(0, 30)).toEqual(Array.from({ length: 30 }, (_, i) => `n${i}`));
+    expect(looked.slice(30)).toEqual(Array.from({ length: 10 }, (_, i) => `s${i}`));
+  });
+
+  it("room the stale ones don't use goes to never-looked-up leads, and the other way round", async () => {
+    const { env, lead } = await setup();
+    for (let i = 0; i < 45; i++) await lead(`n${i}`, NOW - i * 1000);
+    await lead("s0", NOW, { profile_at: NOW - 9 * DAY });
+    await refreshProfiles(env, NOW);
+    expect(looked).toHaveLength(40);
+    expect(looked[39]).toBe("s0");
+
+    looked = [];
+    const b = await setup();
+    for (let i = 0; i < 3; i++) await b.lead(`n${i}`, NOW - i * 1000);
+    for (let i = 0; i < 60; i++) await b.lead(`s${i}`, NOW, { profile_at: NOW - (100 - i) * DAY });
+    await refreshProfiles(b.env, NOW);
+    expect(looked).toHaveLength(40);
+    expect(looked.slice(0, 3)).toEqual(["n0", "n1", "n2"]);
   });
 });
