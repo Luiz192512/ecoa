@@ -464,9 +464,9 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      // The run's one read of `settings`, passed to every step as `snap` (src/settings.ts). If it fails, no step gets one
-      // and each reads what it needs itself.
-      Settings.load(env.DB).catch(() => undefined).then(async (snap) => {
+      // The run's one read of `settings`, passed to every step as `snap` (src/settings.ts). If it fails, the error is recorded, no step
+      // gets one and each reads what it needs itself.
+      Settings.load(env.DB).catch(async (e) => (await logError(env.DB, "settings snapshot", null, e), undefined)).then(async (snap) => {
         const [e] = await Promise.all([withSettings(env, snap), login(env, snap)]);
         // Each step on its own: one failing never stops the rest, and five failures in a row text the owner.
         const failing = snap ? snap.failing : await failingSteps(e.DB).catch(() => undefined); // unread: each step asks for itself

@@ -99,6 +99,16 @@ describe("the cron's one read of settings", () => {
     expect(await db.getSetting(d1, "cron_fail:setter")).toBeNull(); // and nothing counted as failing
   });
 
+  it("a failed one read is recorded as an error, and the run goes on", async () => {
+    const d1 = makeD1();
+    await idleInstall(d1, Date.now());
+    const w = watch(d1, (sql) => /cron_fail/.test(sql) && /\bIN \(/.test(sql));
+    await runCron(w.spy);
+    const row = await d1.prepare(`SELECT kind, detail FROM errors WHERE kind = 'settings snapshot'`).first<{ kind: string; detail: string }>();
+    expect(row?.detail).toContain("hidden by the test");
+    expect(w.seen.some((s) => /FROM leads l/.test(s))).toBe(true); // the setter still ran
+  });
+
   it("the failing steps in the snapshot are the ones with a streak", async () => {
     const d1 = makeD1();
     await db.setSetting(d1, "cron_fail:setter", "2");
