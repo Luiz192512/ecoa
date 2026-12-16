@@ -333,12 +333,12 @@ export async function tick(env: Env, now: number, snap?: Settings, found?: (wait
   const onlyAiOn = env.AUTOPILOT !== "true";
   const everyone = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, false); // one query; the AI-off cut is made here
   const waiting = onlyAiOn ? everyone.filter((l) => l.ai_on === 1) : everyone;
-  const answered = new Set<string>(); // drafts that ended without an error: DMs the sync just recovered are answered here, not "waiting"
+  const answered = new Set<string>(); // leads drafted in this run: DMs the sync just recovered are answered here, not "waiting"
   for (let i = 0; i < waiting.length; i += DRAFTS_AT_ONCE) {
     await Promise.all(
       waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) =>
         draftFor(env, lead, now).then(
-          () => void answered.add(lead.subscriber_id),
+          (draft) => void (draft && answered.add(lead.subscriber_id)), // a null (no key, friend, group, nothing to say) leaves it counted, as before
           (e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now),
         ),
       ),

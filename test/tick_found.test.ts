@@ -44,6 +44,15 @@ describe("what tick hands to the health check", () => {
     expect(await waitingLeads(env, T0 + 40 * MIN, given)).toEqual({ broken: 1, offWaiting: 0 });
   });
 
+  it("with no API key the AI drafts nothing, so the lead stays counted as waiting (the alert that says the AI is broken)", async () => {
+    const env = makeEnv({ ANTHROPIC_API_KEY: "" });
+    await db.recordInbound(env.DB, inbound("stuck"), T0);
+    let given: db.Lead[] | undefined;
+    await tick(env, T0 + 40 * MIN, undefined, (l) => (given = l));
+    expect(decide).not.toHaveBeenCalled();
+    expect(given!.map((l) => l.subscriber_id)).toEqual(["stuck"]);
+  });
+
   it("with the AI off, threads nobody switched on are still waiting after the loop", async () => {
     const env = makeEnv({ AUTOPILOT: "false" });
     await db.recordInbound(env.DB, inbound("owner"), T0);
