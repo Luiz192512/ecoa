@@ -102,7 +102,8 @@ export async function webhookSeen(d1: D1Database, now: number): Promise<void> {
 export async function cronStep(env: Env, name: string, now: number, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
-    await db.setSetting(env.DB, `cron_fail:${name}`, "0");
+    // Only a streak that was running is reset: an idle minute used to rewrite "0" over "0" for every step.
+    await env.DB.prepare(`UPDATE settings SET value = '0' WHERE key = ?1 AND value != '0'`).bind(`cron_fail:${name}`).run();
   } catch (e) {
     console.error(`${name}:`, e);
     const n = Number((await db.getSetting(env.DB, `cron_fail:${name}`)) ?? 0) + 1;

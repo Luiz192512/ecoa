@@ -68,6 +68,76 @@ describe("phone alerts", () => {
   });
 });
 
+// Rows the settings table really changed: an idle cron minute must not rewrite "0" over "0" for each of its ~19 steps.
+function settingsChanges(d1: D1Database) {
+  const changes: number[] = [];
+  const spy = {
+    prepare: (sql: string) => {
+      const st = d1.prepare(sql);
+      return {
+        bind: (...p: unknown[]) => {
+          const b = st.bind(...p);
+          return {
+            run: async () => {
+              const r = await b.run();
+              if (/settings/.test(sql)) changes.push(r.meta.changes);
+              return r;
+            },
+            first: () => b.first(),
+            all: () => b.all(),
+          };
+        },
+      };
+    },
+    batch: d1.batch,
+  } as unknown as D1Database;
+  return { spy, total: () => changes.reduce((a, c) => a + c, 0) };
+}
+
+describe("cron step failure counter", () => {
+  const boom = async () => {
+    throw new Error("D1 read limit");
+  };
+
+  it("an idle run writes nothing to cron_fail", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    for (let i = 0; i < 3; i++) await cronStep({ ...e, DB: w.spy } as Env, "setter", T + i * MIN, async () => {});
+    expect(w.total()).toBe(0);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBeNull();
+  });
+
+  it("a failure is written and counted; the alert still comes at five in a row", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    for (let i = 0; i < 4; i++) await cronStep(spied, "setter", T + i * MIN, boom);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("4");
+    expect(w.total()).toBe(4);
+    expect(pushes).toHaveLength(0);
+    await cronStep(spied, "setter", T + 4 * MIN, boom);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("5");
+    expect(pushes).toHaveLength(1);
+  });
+
+  it("a recovery resets the count once, then runs stay silent again", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    await cronStep(spied, "setter", T, boom);
+    await cronStep(spied, "setter", T + MIN, boom);
+    const before = w.total();
+    await cronStep(spied, "setter", T + 2 * MIN, async () => {});
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("0");
+    expect(w.total()).toBe(before + 1);
+    await cronStep(spied, "setter", T + 3 * MIN, async () => {});
+    await cronStep(spied, "setter", T + 4 * MIN, async () => {});
+    expect(w.total()).toBe(before + 1);
+    await cronStep(spied, "setter", T + 5 * MIN, boom); // a new streak starts from zero
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("1");
+  });
+});
+
 describe("Home's delivery problems", () => {
   it("a refused comment DM counts once, with its comment; a real flow failure still shows as a flow message", async () => {
     const e = env();
