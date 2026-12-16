@@ -86,8 +86,8 @@ export async function recentProblems(d1: D1Database, since: number): Promise<Pro
 
 // Leads who spoke last 30+ min ago (inside the 24h window) with no draft. With the AI on these mean the setter is broken;
 // with it off they're waiting on the owner. Threads switched on one at a time (ai_on) count as "on" either way.
-// `found`: everyone the setter's tick found waiting for a draft in this cron run (any thread, quiet 45s or more); the cron
-// hands it over so this doesn't ask again. Left out, the database is asked.
+// `found`: who the setter's tick found waiting for a draft in this cron run (any thread, quiet 45s or more) and did not
+// draft for, handed over so this doesn't ask again. Left out, the database is asked.
 export async function waitingLeads(env: Env, now: number, found?: db.Lead[]): Promise<{ broken: number; offWaiting: number }> {
   const aiOn = env.AUTOPILOT === "true";
   if (found) {

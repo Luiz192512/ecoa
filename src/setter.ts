@@ -303,8 +303,8 @@ async function keepTokenFresh(env: Env, now: number, snap?: Settings): Promise<v
   await db.setSetting(env.DB, "ig_token_at", String(now), snap);
 }
 
-// `snap`: the cron run's snapshot of settings. `found` gets everyone who is waiting for a draft as soon as it is known,
-// for checkHealth to count (src/health.ts), so the cron asks the database for them once.
+// `snap`: the cron run's snapshot of settings. `found` gets, once the drafting below is done, the leads that were waiting
+// for one and still are (not drafted in this run), for checkHealth to count (src/health.ts): the cron asks for them once.
 export async function tick(env: Env, now: number, snap?: Settings, found?: (waiting: db.Lead[]) => void): Promise<void> {
   // What can wait does while Meta's rate limit holds or the budget is nearly used (RATE_LIMITED in src/meta.ts).
   // Each on its own budget (Lane in src/meta.ts; Instagram Login has one for everything).
@@ -332,13 +332,19 @@ export async function tick(env: Env, now: number, snap?: Settings, found?: (wait
   // A few at a time, so a backlog clears in a fraction of the time (each draft is a model call of several seconds).
   const onlyAiOn = env.AUTOPILOT !== "true";
   const everyone = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, false); // one query; the AI-off cut is made here
-  found?.(everyone);
   const waiting = onlyAiOn ? everyone.filter((l) => l.ai_on === 1) : everyone;
+  const answered = new Set<string>(); // drafts that ended without an error: DMs the sync just recovered are answered here, not "waiting"
   for (let i = 0; i < waiting.length; i += DRAFTS_AT_ONCE) {
     await Promise.all(
-      waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) => draftFor(env, lead, now).catch((e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now))),
+      waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) =>
+        draftFor(env, lead, now).then(
+          () => void answered.add(lead.subscriber_id),
+          (e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now),
+        ),
+      ),
     );
   }
+  found?.(everyone.filter((l) => !answered.has(l.subscriber_id)));
   for (const lead of await leadsNeedingFollowUp(env.DB, now, onlyAiOn)) {
     try {
       // One shot: sending the nudge books the next one.
