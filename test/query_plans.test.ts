@@ -6,11 +6,14 @@ import { describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 import { leadsNeedingFollowUp, resumeManualPauses } from "../src/autonomy";
 import { runBroadcasts } from "../src/broadcast";
-import { inboxPage } from "../src/dashboard";
+import { aiPage, inboxPage } from "../src/dashboard";
 import * as db from "../src/db";
 import { handleRead } from "../src/flows";
+import { checkHealth, recentProblems } from "../src/health";
+import { homePage } from "../src/home";
 import { graphStats } from "../src/graph";
 import { learnFromHandoffs } from "../src/learn";
+import { refreshProfiles } from "../src/profiles";
 import { automationsBody } from "../src/admin_flows";
 import worker from "../src/index";
 import type { Env } from "../src/setter";
@@ -54,6 +57,69 @@ describe("hot queries stay on indexes", () => {
     await db.leadsNeedingDraft(spy, NOW, 45_000, false);
     await db.leadsNeedingDraft(spy, NOW, 45_000, true);
     expect(await problems(d1, sql)).toEqual([]);
+  });
+
+  // Index names are in migrations/perf_1_indexes.sql. The old single query walked leads_by_recent end to end every minute.
+  it("the profile refresh seeks its two indexes instead of walking every lead", async () => {
+    const { d1, spy, sql } = recording();
+    await db.setSetting(d1, "ig_token", "IGAAtest");
+    await refreshProfiles(env(spy), NOW);
+    const looks = sql.filter((s) => s.includes("profile_at"));
+    expect(looks.length).toBe(2); // none pending, so the second still runs for the stale ones
+    for (const s of looks) {
+      const { results } = await d1.prepare(`EXPLAIN QUERY PLAN ${s}`).all<{ detail: string }>();
+      const plan = results.map((r) => r.detail).join(" | ");
+      expect(plan).not.toMatch(/TEMP B-TREE/);
+      if (s.includes("profile_at IS NULL")) expect(plan).toMatch(/SCAN leads USING INDEX leads_unprofiled/); // the partial index holds only unlooked-up leads, in the order wanted, so the LIMIT stops it
+      else expect(plan).toMatch(/SEARCH leads USING INDEX leads_by_profile/);
+    }
+    expect(await problems(d1, looks)).toEqual([]);
+  });
+
+  // migrations/perf_1_indexes.sql: what each added index is for, found by the SQL the real code path sends.
+  const planOf = async (d1: D1Database, s: string) =>
+    (await d1.prepare(`EXPLAIN QUERY PLAN ${s}`).all<{ detail: string }>()).results.map((r) => r.detail).join(" | ");
+
+  it("Home's new contacts, DM reach and runs by trigger seek the created_at indexes", async () => {
+    const { d1, spy, sql } = recording();
+    await homePage(env(spy), "admin", "30d", NOW, 0);
+    const pick = (re: RegExp) => {
+      const hit = sql.filter((s) => re.test(s));
+      expect(hit.length).toBeGreaterThan(0);
+      return hit;
+    };
+    for (const s of pick(/FROM leads l WHERE l\.created_at >= \?1/)) expect(await planOf(d1, s)).toMatch(/leads_by_created/);
+    // The one-sided "top automations" query (`trigger_id > 0` and only a lower bound) still takes flow_sends_by_trigger.
+    for (const s of pick(/FROM flow_sends s JOIN leads l[^]*s\.created_at < \?3/)) expect(await planOf(d1, s)).toMatch(/flow_sends_by_created/);
+    for (const s of pick(/FROM flow_starts f JOIN triggers t/)) expect(await planOf(d1, s)).toMatch(/flow_starts_by_created/);
+  });
+
+  it("a thread's click count seeks by lead, and the AI page's flagged count seeks the flagged leads", async () => {
+    const { d1, spy, sql } = recording();
+    await d1.prepare(`INSERT INTO leads (subscriber_id, created_at) VALUES ('1', ?1)`).bind(NOW).run();
+    await inboxPage(env(spy), "admin", new URLSearchParams(""), NOW, await db.getLead(d1, "1"));
+    await aiPage(env(spy), "admin", "30d", NOW);
+    const clicks = sql.filter((s) => /FROM clicks WHERE subscriber_id = \?1/.test(s));
+    const flagged = sql.filter((s) => /FROM leads l WHERE l\.status = 'flagged'/.test(s));
+    expect(clicks.length + flagged.length).toBe(2);
+    expect(await planOf(d1, clicks[0])).toMatch(/clicks_by_lead/);
+    expect(await planOf(d1, flagged[0])).toMatch(/leads_flagged/);
+  });
+
+  // Not the plain (status, created_at) the report suggested: nearly every row is 'sent' or 'ignored', and an index led
+  // by status would be picked by queries on those (see flow_sends_failed in read_indexes.sql). Partial ones can't be.
+  it("the health checks read only the failed comments and drafts", async () => {
+    const { d1, spy, sql } = recording();
+    await checkHealth({ DB: spy } as unknown as Env, NOW);
+    await recentProblems(spy, NOW - 15 * 60_000);
+    const failed = sql.filter((s) => /FROM (comments|drafts) WHERE status = 'failed' AND created_at > \?1/.test(s));
+    expect(failed.length).toBe(2); // the health check's own count, and Home's list of problems
+    for (const s of failed) {
+      const plan = await planOf(d1, s);
+      expect(plan).toMatch(/comments_failed/);
+      expect(plan).toMatch(/drafts_failed/);
+      expect(plan).not.toMatch(/drafts_by_status/);
+    }
   });
 
   it("handoffs waiting to be learned from", async () => {

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 import * as db from "../src/db";
-import { checkHealth, cronStep, recentProblems, webhookSeen } from "../src/health";
+import { checkHealth, cronStep, failingSteps, recentProblems, webhookSeen } from "../src/health";
+import worker from "../src/index";
 import type { Env } from "../src/setter";
 
 const MIN = 60_000;
@@ -65,6 +66,104 @@ describe("phone alerts", () => {
     await checkHealth(e, T + 2 * 60 * MIN);
     expect(pushes).toHaveLength(0);
     expect(await db.getSetting(e.DB, "alert_at:webhook")).toBeNull();
+  });
+});
+
+// Rows the settings table really changed: an idle cron minute must not rewrite "0" over "0" for each of its ~19 steps.
+function settingsChanges(d1: D1Database) {
+  const changes: number[] = [];
+  const spy = {
+    prepare: (sql: string) => {
+      const st = d1.prepare(sql);
+      return {
+        bind: (...p: unknown[]) => {
+          const b = st.bind(...p);
+          return {
+            run: async () => {
+              const r = await b.run();
+              if (/settings/.test(sql)) changes.push(r.meta.changes);
+              return r;
+            },
+            first: () => b.first(),
+            all: () => b.all(),
+          };
+        },
+      };
+    },
+    batch: d1.batch,
+  } as unknown as D1Database;
+  return { spy, total: () => changes.reduce((a, c) => a + c, 0) };
+}
+
+describe("cron step failure counter", () => {
+  const boom = async () => {
+    throw new Error("D1 read limit");
+  };
+
+  it("an idle run writes nothing to cron_fail", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    for (let i = 0; i < 3; i++) await cronStep({ ...e, DB: w.spy } as Env, "setter", T + i * MIN, async () => {});
+    expect(w.total()).toBe(0);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBeNull();
+  });
+
+  it("a failure is written and counted; the alert still comes at five in a row", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    for (let i = 0; i < 4; i++) await cronStep(spied, "setter", T + i * MIN, boom);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("4");
+    expect(w.total()).toBe(4);
+    expect(pushes).toHaveLength(0);
+    await cronStep(spied, "setter", T + 4 * MIN, boom);
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("5");
+    expect(pushes).toHaveLength(1);
+  });
+
+  it("a recovery resets the count once, then runs stay silent again", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    await cronStep(spied, "setter", T, boom);
+    await cronStep(spied, "setter", T + MIN, boom);
+    const before = w.total();
+    await cronStep(spied, "setter", T + 2 * MIN, async () => {});
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("0");
+    expect(w.total()).toBe(before + 1);
+    await cronStep(spied, "setter", T + 3 * MIN, async () => {});
+    await cronStep(spied, "setter", T + 4 * MIN, async () => {});
+    expect(w.total()).toBe(before + 1);
+    await cronStep(spied, "setter", T + 5 * MIN, boom); // a new streak starts from zero
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("1");
+  });
+
+  it("with the failing steps read once, a step that was not failing asks the database nothing", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    await cronStep(spied, "setter", T, boom);
+    await cronStep(spied, "resume", T, boom);
+    expect([...(await failingSteps(e.DB))].sort()).toEqual(["resume", "setter"]);
+    const seen: string[] = [];
+    const watching = { prepare: (sql: string) => (seen.push(sql), e.DB.prepare(sql)), batch: e.DB.batch } as unknown as D1Database;
+    const snapshot = await failingSteps(e.DB);
+    await cronStep({ ...e, DB: watching } as Env, "flow delays", T + MIN, async () => {}, snapshot);
+    expect(seen).toEqual([]);
+    await cronStep({ ...e, DB: watching } as Env, "setter", T + MIN, async () => {}, snapshot); // was failing: reset
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("0");
+    expect(await db.getSetting(e.DB, "cron_fail:resume")).toBe("1");
+  });
+
+  it("an idle cron run reads the failing steps once and writes no cron_fail", async () => {
+    const e = env();
+    const seen: string[] = [];
+    const watching = { prepare: (sql: string) => (seen.push(sql), e.DB.prepare(sql)), batch: e.DB.batch } as unknown as D1Database;
+    const jobs: Promise<unknown>[] = [];
+    await worker.scheduled({} as ScheduledController, { ...e, DB: watching, AUTOPILOT: "false", TRANSPORT: "meta", SKOOL_LINK: "https://x" } as Env, { waitUntil: (p: Promise<unknown>) => void jobs.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext);
+    await Promise.all(jobs);
+    expect(seen.filter((s) => s.includes("cron_fail"))).toHaveLength(1);
+    expect(seen.filter((s) => /^\s*UPDATE settings SET value = '0'/.test(s))).toEqual([]);
   });
 });
 

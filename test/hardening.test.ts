@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeD1 } from "./d1shim";
 import worker from "../src/index";
+import { samePassword } from "../src/admin";
 import { sessionCookie } from "../src/session";
 import { clickRef } from "../src/flows";
 import type { Env } from "../src/setter";
@@ -30,6 +31,17 @@ describe("hardening", () => {
     expect((await login(env, "right")).status).toBe(403);
     const basic = await get(env, "/admin/settings", { Authorization: `Basic ${btoa("a:right")}`, "CF-Connecting-IP": "1.2.3.4" });
     expect(basic.status).toBe(401);
+  });
+
+  it("an unset REVIEW_PASSWORD matches nothing and doesn't stop wrong passwords from counting toward the lockout", async () => {
+    expect(samePassword("anything", undefined as unknown as string)).toBe(false);
+    expect(samePassword("", undefined as unknown as string)).toBe(false);
+    expect(samePassword("", "")).toBe(false);
+    const env = makeEnv();
+    delete (env as { REVIEW_PASSWORD?: string }).REVIEW_PASSWORD;
+    const basic = (pass: string) => get(env, "/admin/settings", { Authorization: `Basic ${btoa(`a:${pass}`)}`, "CF-Connecting-IP": "5.6.7.8" });
+    for (let i = 0; i < 10; i++) expect((await basic("no")).status).toBe(401);
+    expect((await basic("right")).status).toBe(401); // locked out: the failures were counted
   });
 
   it("console pages can't be framed by other sites, and the socket only takes a same-origin upgrade", async () => {

@@ -12,7 +12,7 @@ const tag = (d1: D1Database, id: string, name: string) => d1.prepare(`INSERT INT
 const listar = (d1: D1Database) => new ConversasCurbside({} as ExecutionContext, { DB: d1 } as Env).listar();
 
 describe("conversations shared with Curbside", () => {
-  it("lists a prospect thread with its dates, tags and inbox link, and no message text", async () => {
+  it("lists a prospect thread with its dates, tags, inbox link and only the latest reply", async () => {
     const d1 = makeD1();
     await db.recordEcho(d1, "11", "secret opener", "m1", T0);
     await db.recordEcho(d1, "11", "secret follow-up", "m2", T0 + MIN);
@@ -23,9 +23,9 @@ describe("conversations shared with Curbside", () => {
     const out = await listar(d1);
 
     expect(out).toStrictEqual([
-      { usuario: "shop.one", primeiraEm: T0, respondidaEm: T0 + 2 * MIN, etiquetas: ["prospecto", "quente"], link: `${ORIGIN}/admin/inbox/11` },
+      { usuario: "shop.one", primeiraEm: T0, respondidaEm: T0 + 2 * MIN, etiquetas: ["prospecto", "quente"], link: `${ORIGIN}/admin/inbox/11`, ultimaResposta: "secret answer" },
     ]);
-    expect(JSON.stringify(out)).not.toContain("secret");
+    expect(JSON.stringify(out)).not.toMatch(/opener|follow-up/);
   });
 
   it("leaves out untagged, test and group threads", async () => {
@@ -55,7 +55,7 @@ describe("conversations shared with Curbside", () => {
 
     expect(out).toHaveLength(200);
     expect(out[0].link).toBe(`${ORIGIN}/admin/inbox/2`);
-    expect(out[1]).toStrictEqual({ usuario: null, primeiraEm: T0 + 201 * MIN, respondidaEm: null, etiquetas: ["prospecto"], link: `${ORIGIN}/admin/inbox/201` });
+    expect(out[1]).toStrictEqual({ usuario: null, primeiraEm: T0 + 201 * MIN, respondidaEm: null, etiquetas: ["prospecto"], link: `${ORIGIN}/admin/inbox/201`, ultimaResposta: null });
     expect(out.some((c) => c.link.endsWith("/1"))).toBe(false);
   });
 });

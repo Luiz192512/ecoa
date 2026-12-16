@@ -98,11 +98,21 @@ export async function webhookSeen(d1: D1Database, now: number): Promise<void> {
   if (now - last > MIN) await db.setSetting(d1, "webhook_at", String(now));
 }
 
-// A cron step: run it, and after CRON_STRIKES failures in a row say which one and why.
-export async function cronStep(env: Env, name: string, now: number, run: () => Promise<unknown>): Promise<void> {
+// The steps with a failure streak running, read once per cron run and handed to every cronStep, so the ones that were
+// fine don't each ask the database. The key range (';' follows ':') is a seek on the settings key, where LIKE would scan
+// a table that also holds one login_fail row per address.
+export async function failingSteps(d1: D1Database): Promise<Set<string>> {
+  const { results } = await d1.prepare(`SELECT key FROM settings WHERE key >= 'cron_fail:' AND key < 'cron_fail;' AND value != '0'`).all<{ key: string }>();
+  return new Set(results.map((r) => r.key.slice("cron_fail:".length)));
+}
+
+// A cron step: run it, and after CRON_STRIKES failures in a row say which one and why. `failing` is the run's snapshot
+// (failingSteps); left out, the reset asks the database itself.
+export async function cronStep(env: Env, name: string, now: number, run: () => Promise<unknown>, failing?: Set<string>): Promise<void> {
   try {
     await run();
-    await db.setSetting(env.DB, `cron_fail:${name}`, "0");
+    // Only a streak that was running is reset: an idle minute used to rewrite "0" over "0" for every step.
+    if (!failing || failing.has(name)) await env.DB.prepare(`UPDATE settings SET value = '0' WHERE key = ?1 AND value != '0'`).bind(`cron_fail:${name}`).run();
   } catch (e) {
     console.error(`${name}:`, e);
     const n = Number((await db.getSetting(env.DB, `cron_fail:${name}`)) ?? 0) + 1;

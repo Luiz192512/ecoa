@@ -12,10 +12,11 @@ import { HEAD, icon, LOGO } from "./theme";
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // Constant time for equal lengths, so a guess learns nothing from how fast it failed.
-export function samePassword(given: string, password: string): boolean {
+export function samePassword(given: string, password: string | undefined): boolean {
+  if (!password) return false; // unset (REVIEW_PASSWORD often is): nothing matches, and a wrong guess still counts
   let diff = given.length ^ password.length;
   for (let i = 0; i < password.length; i++) diff |= password.charCodeAt(i) ^ given.charCodeAt(i);
-  return Boolean(password) && diff === 0;
+  return diff === 0;
 }
 
 export function authorized(req: Request, password: string): boolean {
