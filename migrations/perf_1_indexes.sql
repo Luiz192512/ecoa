@@ -5,7 +5,9 @@
 -- Two seeks now: leads never looked up (partial, so it holds only those and empties as the lookups catch up), and the
 -- oldest lookups past their three days.
 CREATE INDEX IF NOT EXISTS leads_unprofiled ON leads (COALESCE(last_at, created_at)) WHERE profile_at IS NULL AND members IS NULL;
-CREATE INDEX IF NOT EXISTS leads_by_profile ON leads (profile_at);
+-- Partial on NOT NULL on purpose: a plain (profile_at) index got picked for "profile_at IS NULL" too (checked on
+-- wrangler's local D1 engine), reading and sorting every unlooked-up lead instead of leaving that to leads_unprofiled.
+CREATE INDEX IF NOT EXISTS leads_by_profile ON leads (profile_at) WHERE profile_at IS NOT NULL;
 
 -- Home's "new contacts", DM reach and runs by trigger filter on created_at ranges and read every row of these three
 -- (about 3M rows a visit on a 200k-lead account). Plain indexes: their queries have no status or lead to lead them.

@@ -69,8 +69,9 @@ describe("hot queries stay on indexes", () => {
     for (const s of looks) {
       const { results } = await d1.prepare(`EXPLAIN QUERY PLAN ${s}`).all<{ detail: string }>();
       const plan = results.map((r) => r.detail).join(" | ");
-      expect(plan).not.toMatch(/SCAN/);
-      expect(plan).toMatch(/leads_unprofiled|leads_by_profile/);
+      expect(plan).not.toMatch(/TEMP B-TREE/);
+      if (s.includes("profile_at IS NULL")) expect(plan).toMatch(/SCAN leads USING INDEX leads_unprofiled/); // the partial index holds only unlooked-up leads, in the order wanted, so the LIMIT stops it
+      else expect(plan).toMatch(/SEARCH leads USING INDEX leads_by_profile/);
     }
     expect(await problems(d1, looks)).toEqual([]);
   });

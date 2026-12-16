@@ -40,11 +40,15 @@ Veredito: **APROVADO COM RESSALVAS**. Sem achados críticos nem altos. Achados:
 - **B3 (baixa):** são 4 índices novos em `leads`, e o D1 cobra escrita de índice como linha escrita. Medir as linhas escritas por dia antes e depois do deploy.
 - **Cosmético:** `authorized` em `src/admin.ts` ainda declara `password: string`.
 
+## Verificações feitas depois da revisão
+
+- **Migration no motor D1 local (workerd, via `wrangler d1 execute --local`):** o schema e as 30 migrations rodaram em ordem sem erro, os 9 índices foram criados e reaplicar `perf_1_indexes.sql` não dá erro. Esse motor escolheu um plano diferente do `node:sqlite` dos testes: para "nunca consultados" usou `leads_by_profile` com ordenação temporária em vez do índice parcial. Corrigi: `leads_by_profile` agora é parcial (`WHERE profile_at IS NOT NULL`) e o plano passou a `SCAN leads USING INDEX leads_unprofiled` (sem ordenação temporária) para os novos e `SEARCH ... leads_by_profile` para os vencidos. Os planos de `comments_failed` e `drafts_failed` (índices de cobertura) conferiram. O teste de plano agora exige esses índices. Continua sem teste em D1 remoto, que tem estatísticas próprias.
+- **`REVIEW_PASSWORD` em produção:** `wrangler secret list` (só nomes) mostra 10 secrets e NÃO inclui `REVIEW_PASSWORD`. Ou seja, o bug do S1 estava ativo em produção: o bloqueio de 10 tentativas na autenticação básica não funcionava. A correção só vale depois do deploy desta branch.
+
 ## O que você precisa fazer
 
-1. Testar `migrations/perf_1_indexes.sql` em um D1 real antes de aplicar (o D1 remoto usa estatísticas próprias e pode escolher outro índice). Aplique por `npm run update` quando decidir. Nada foi aplicado em remoto.
-2. Conferir se `REVIEW_PASSWORD` está definido em produção. Com o S1 corrigido o bloqueio de 10 tentativas passa a funcionar mesmo sem ele.
-3. Revisar a branch e abrir o pull request quando quiser. Nada foi mesclado.
+1. Aplicar `migrations/perf_1_indexes.sql` e fazer o deploy quando decidir (`npm run update`). Nada foi aplicado em remoto; a migration roda antes do código, e o código antigo continua funcionando com os índices.
+2. Revisar a branch e abrir o pull request quando quiser. Nada foi mesclado.
 
 ## Não verificado
 
