@@ -9,7 +9,7 @@ import { runBroadcasts } from "./broadcast";
 import { checkHealth, cronStep, failingSteps, logError, webhookSeen } from "./health";
 import { flowsAdminPost, flowsPage } from "./admin_flows";
 import { consoleRoute } from "./dashboard";
-import { fillMessageKeys, getLead, getSetting, recordInbound, setSetting } from "./db";
+import { fillMessageKeys, getLead, getSetting, recordInbound, setSetting, type Lead } from "./db";
 import { flowClick, flowSignals, handlePostback, handleRead, inboundFlow, parsePostbacks, parseReads, pendingFlow, resumeInbound, runDueFlows } from "./flows";
 import { handleClick } from "./links";
 import { getSubscriber, parseInbound } from "./manychat";
@@ -429,6 +429,24 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 }
 
+// A value one cron step hands to another: `give` it once (later calls change nothing), `wait` for it. `wait` gives up
+// after `waitMs` with undefined, so a step stuck on a slow call can't hold the other one back; the other then asks for
+// itself. Its timer is cleared as soon as the value is in.
+function handoff<T>(waitMs: number): { give: (value: T | undefined) => void; wait: () => Promise<T | undefined> } {
+  let give!: (value: T | undefined) => void;
+  const got = new Promise<T | undefined>((resolve) => (give = resolve));
+  const wait = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([got, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)))]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return { give, wait };
+}
+const WAITING_WAIT_MS = 30_000;
+
 export default {
   fetch: guarded,
 
@@ -453,8 +471,15 @@ export default {
         // Each step on its own: one failing never stops the rest, and five failures in a row text the owner.
         const failing = snap ? snap.failing : await failingSteps(e.DB).catch(() => undefined); // unread: each step asks for itself
         const step = (name: string, run: () => Promise<unknown>) => cronStep(e, name, Date.now(), run, failing);
+        const waiting = handoff<Lead[]>(WAITING_WAIT_MS); // who the setter finds waiting for a draft, for the health check
         return Promise.all([
-          step("setter", () => tick(e, Date.now(), snap)),
+          step("setter", async () => {
+            try {
+              await tick(e, Date.now(), snap, waiting.give);
+            } finally {
+              waiting.give(undefined);
+            }
+          }),
           step("flow delays", () => runDueFlows(e, Date.now(), snap)),
           step("resume", () => resumeInbound(e, Date.now(), snap)), // DMs and taps a database restart cut off
           // While Meta's rate limit holds (or the budget is nearly used), what can wait does; see RATE_LIMITED in src/meta.ts.
@@ -474,7 +499,7 @@ export default {
           step("hub publish", () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
           step("hub insights", () => runInsights(e as HubEnv, Date.now(), snap)), // daily analytics snapshots, hourly (a full 3-day pass every 6 hours)
           step("hub refresh", () => refreshTokensHourly(e, Date.now(), snap)), // social tokens expiring within 7 days
-          step("health", () => checkHealth(e, Date.now(), snap)),
+          step("health", () => checkHealth(e, Date.now(), snap, waiting.wait())),
         ]);
       }),
     );

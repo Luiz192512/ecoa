@@ -303,8 +303,9 @@ async function keepTokenFresh(env: Env, now: number, snap?: Settings): Promise<v
   await db.setSetting(env.DB, "ig_token_at", String(now), snap);
 }
 
-// `snap`: the cron run's snapshot of settings.
-export async function tick(env: Env, now: number, snap?: Settings): Promise<void> {
+// `snap`: the cron run's snapshot of settings. `found` gets everyone who is waiting for a draft as soon as it is known,
+// for checkHealth to count (src/health.ts), so the cron asks the database for them once.
+export async function tick(env: Env, now: number, snap?: Settings, found?: (waiting: db.Lead[]) => void): Promise<void> {
   // What can wait does while Meta's rate limit holds or the budget is nearly used (RATE_LIMITED in src/meta.ts).
   // Each on its own budget (Lane in src/meta.ts; Instagram Login has one for everything).
   if (env.TRANSPORT === "meta") {
@@ -330,7 +331,9 @@ export async function tick(env: Env, now: number, snap?: Settings): Promise<void
   // switched on one at a time (ai_on).
   // A few at a time, so a backlog clears in a fraction of the time (each draft is a model call of several seconds).
   const onlyAiOn = env.AUTOPILOT !== "true";
-  const waiting = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, onlyAiOn);
+  const everyone = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, false); // one query; the AI-off cut is made here
+  found?.(everyone);
+  const waiting = onlyAiOn ? everyone.filter((l) => l.ai_on === 1) : everyone;
   for (let i = 0; i < waiting.length; i += DRAFTS_AT_ONCE) {
     await Promise.all(
       waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) => draftFor(env, lead, now).catch((e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now))),
