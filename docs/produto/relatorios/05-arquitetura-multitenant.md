@@ -48,7 +48,7 @@ Workers for Platforms fica de fora: o relatório 04 (seção C) conclui que ele 
 | Migração de esquema | refazer as PKs (`leads`, `comments`, `links`, `messages_by_mid`) no banco de todos | nenhuma | nenhuma | nenhuma |
 | Mudança em `flows.ts` (46 consultas), `comments.ts` (38), `hub/publish.ts` (33), `setter.ts` (23), `meta.ts` | todas as consultas mais o contexto | só contexto e roteamento | idem | idem |
 | Upstream FewChat | abandona | mantém | mantém | mantém |
-| Esforço | G, mais de 30 dias (estimado pelo volume de SQL) | G e bloqueado pelo binding | G | G, 42 a 61 dias (seção 9) |
+| Esforço | G, mais de 30 dias (estimado pelo volume de SQL) | G e bloqueado pelo binding | G | G, 42 a 60 dias (seção 9) |
 
 **Custo de abandonar o upstream (opção 1):** cada release do FewChat vira porte manual (`tenant_id` em toda consulta nova), e as correções de Meta chegam atrasadas. O fork está 98 commits à frente (medido). Cadência do upstream: NÃO VERIFICADO.
 
@@ -239,7 +239,7 @@ Premissa: 1 desenvolvedor em tempo integral com agentes, contando dias úteis.
 | F6 | Exportação, exclusão real, backups, saúde por Cliente | M, 5 a 8 d | médio | não |
 | F7 | Business Verification, Tech Provider, App Review com gravações de F5, Data Use Checkup | P de engenharia | alto (prazo externo; 2 a 6 semanas, estimativa do relatório 04) | é o portão |
 
-Total: de 42 a 61 dias.
+Total: de 42 a 60 dias (soma das fases F0 a F6; F7 não tem esforço de engenharia estimado). Corrigido na verificação (relatório 12): o texto original dizia 61.
 
 Antes da aprovação dá para fazer F0 a F6 e um beta fechado, com os Clientes adicionados como papéis no app (Standard Access, relatório 04 A). O teto de testadores é NÃO VERIFICADO. O LinkedIn fica atrás de um flag desligado.
 
@@ -305,7 +305,8 @@ Evidências e recomendações detalhadas nas seções 5.1 a 5.10.
   - `AsyncLocalStorage` em Durable Object (não testei).
 - Premissas da seção 8 e custo da Anthropic não medidos; teto de testadores e prazo da Business Verification não confirmados (relatório 04).
 - Não li `src/hub/net/*`, `src/admin_flows.ts`, `src/joins.ts`, `src/roster.ts`. Sem produção.
-- Segredo exposto em `wrangler.jsonc`.
+- Segredo exposto em `wrangler.jsonc`: VERIFICADO PELO ORQUESTRADOR E FALSO. O arquivo é ignorado pelo git (`.gitignore:10`) e só tem IDs de conta e de banco, sem segredo.
+- Correção da verificação (relatório 12): 128 MB equivalem a 0,125 GB, não 0,128 GB como na linha de duração da seção 8. Efeito de 1 a 4 centavos por perfil (totais de hoje: 1,44, 3,56 e 22,81), sem efeito nas margens do relatório 08.
 
 ## 14. Fontes
 

@@ -19,7 +19,7 @@ AskUserQuestion não está disponível aqui, então ficam aqui.
 - **Posicionamento:** "publique em todas as suas marcas e transforme comentário em conversa, num painel só, em reais e com Pix". Diferenciais verificáveis: preço fixo por plano (o ManyChat cobra por contato ativo), cobrança em reais e automação ligada ao post (`hub_post_automations`, `docs/hub/plan.md:120`).
 - **Escada:** teste de 14 dias, Inicial R$ 49, Pro R$ 119, Agência R$ 299 por mês (anual por mês: R$ 39, 99, 269). Margem bruta de 77% (Inicial), 49 a 65% (Pro) e 46 a 62% (Agência), do pior caso ao típico, com IA com teto em custo.
 - **Gargalo real:** a IA. Sem teto por plano o Pro vira prejuízo (seção 4).
-- **Não há como entregar por enquanto:** o multi-tenant leva de 42 a 61 dias de engenharia (relatório 05, seção 9) e a venda a terceiros espera a Meta. O lançamento é de validação de demanda, com 10 vagas "Fundador".
+- **Não há como entregar por enquanto:** o multi-tenant leva de 42 a 60 dias de engenharia (relatório 05, seção 9) e a venda a terceiros espera a Meta. O lançamento é de validação de demanda, com 10 vagas "Fundador".
 
 ## 3. Concorrentes, cliente ideal
 

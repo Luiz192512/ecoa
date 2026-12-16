@@ -6,12 +6,12 @@ Data: 15/12/2026. Base: relatórios 01 a 10 em `docs/produto/relatorios/`. Nada 
 
 1. O Ecoa funciona bem para um dono só, mas tudo nele assume uma conta: token em linha única de `settings`, estado de módulo em `src/meta.ts`, nenhuma coluna de conta nas 23 tabelas do FewChat, webhook que aceita qualquer `entry.id` (relatórios 01, 05, 06).
 2. Vender como SaaS exige reverter a decisão D1 do plano atual ("DM em uma conta só"). A reversão está na seção 3.
-3. Arquitetura recomendada: plano de controle num D1 compartilhado e, para cada cliente, um Durable Object `Tenant` com SQLite próprio, rodando o motor atual sem mudar o esquema (relatório 05, ADR 0001). Custo de infraestrutura por cliente: US$ 1,45, 3,57 e 22,85 por mês (pequeno, médio, grande), caindo para 0,58, 1,89 e 13,38 depois das correções A1 e A3 do relatório 02.
+3. Arquitetura recomendada: plano de controle num D1 compartilhado e, para cada cliente, um Durable Object `Tenant` com SQLite próprio, rodando o motor atual sem mudar o esquema (relatório 05, ADR 0001). Custo de infraestrutura por cliente: US$ 1,45, 3,57 e 22,85 por mês (pequeno, médio, grande), caindo para 0,58, 1,89 e 13,38 depois das correções A1 e A3 do relatório 02. São estimativas com premissas NÃO VERIFICADAS de duração e memória do Durable Object; a verificação achou 1 a 4 centavos de diferença por uso de 0,128 GB em vez de 0,125 GB, sem efeito nas margens.
 4. O que bloqueia vender a terceiros não é infraestrutura: é a Meta (App Review, Business Verification, Tech Provider) e, para o LinkedIn, pessoa jurídica e termos que podem proibir cobrança e automação (relatórios 04 e 07). Esse prazo é externo e deve começar já.
-5. Desempenho: o custo em dinheiro é pequeno, mas o cron ocioso faz 84 a 91 consultas D1 por minuto e três rotinas varrem a tabela `leads` inteira todo minuto. No Paid isso limita a cerca de 10 clientes por execução do cron atual (relatório 02, A4).
+5. Desempenho: o custo em dinheiro é pequeno, mas o cron ocioso faz 84 a 91 consultas D1 por minuto e três rotinas leem a tabela `leads` inteira ou uma fatia grande dela todo minuto (só `refreshProfiles` a percorre toda). No Paid isso limita a cerca de 10 clientes por execução do cron atual (relatório 02, A4).
 6. Há problemas de hoje, independentes do SaaS: bloqueio de senha que não funciona sem `REVIEW_PASSWORD` (S1), políticas legais que dizem que o app "não é oferecido a outras empresas" e prometem exclusão que o código não faz (relatório 07).
-7. Preço proposto: teste de 14 dias, Inicial R$ 49, Pro R$ 119, Agência R$ 299 por mês, com margem bruta de 46% a 77% e teto de custo para a IA (relatório 08). Os preços do ManyChat ficaram NÃO VERIFICADOS.
-8. Esforço de engenharia: de 42 a 61 dias úteis para um desenvolvedor em tempo integral (relatório 05, seção 9). Dá para construir antes da aprovação da Meta e abrir um beta fechado com clientes adicionados como papéis no app.
+7. Preço proposto: teste de 14 dias, Inicial R$ 49, Pro R$ 119, Agência R$ 299 por mês, com margem bruta de 46% a 77% nos planos mensais (39,8% a 76,7% contando os anuais no pior caso) e teto de custo para a IA (relatório 08). Os preços do ManyChat ficaram NÃO VERIFICADOS.
+8. Esforço de engenharia: de 42 a 60 dias úteis (soma das fases F0 a F6; o relatório 05 dizia 61) para um desenvolvedor em tempo integral (relatório 05, seção 9). Dá para construir antes da aprovação da Meta e abrir um beta fechado com clientes adicionados como papéis no app.
 9. O publicador multi-rede nunca publicou de verdade nas redes (`docs/hub/plan.md:171`, relatório 08): venda primeiro o motor de DM e trate o publicador como beta.
 10. Decisões suas pendentes estão na seção 8. A verificação independente está no relatório 12.
 
@@ -23,9 +23,9 @@ Ordem por impacto sobre esforço. Ganhos rápidos primeiro, depois mudanças est
 |---|---|---|---|---|---|
 | 1 | A3: o cron regrava "0" em `cron_fail:*` todo minuto | `src/health.ts:102-106`, `src/index.ts:445-466` | 21 escritas por minuto, 19 só para gravar 0: 27.360 linhas por dia, 27% da cota de escrita do Free | gravar só na falha ou recuperação | P |
 | 2 | A1: `refreshProfiles` percorre o índice de leads todo minuto | `src/profiles.ts:27-31` | N linhas por minuto, cerca de 63% do custo ocioso na conta grande | duas consultas com índices próprios, rodar só se houver pendentes | P a M |
-| 3 | A2: `leadsNeedingDraft` e `leadSpokeLast` rodam 3 vezes por minuto, cerca de 10 buscas de índice por lead na janela de 24 h | `src/db.ts:187-224`, `src/setter.ts:331`, `src/health.ts:88-93` | 12 a 20 linhas por minuto por lead na janela | reaproveitar o resultado do tick, coluna `needs_reply_since` | M |
+| 3 | A2: `leadsNeedingDraft` e `leadSpokeLast` rodam até 3 vezes por minuto (2 chamadas completas com a IA ligada, 1 sem, conforme medido no relatório 02), cerca de 10 buscas de índice por lead na janela de 24 h | `src/db.ts:187-224`, `src/setter.ts:331`, `src/health.ts:88-93` | 12 a 20 linhas por minuto por lead na janela | reaproveitar o resultado do tick, coluna `needs_reply_since` | M |
 | 4 | A4: 84 a 91 consultas D1 por execução do cron ocioso | medido; limite de 1.000 por invocação no Paid, 50 no Free (relatório 04) | no máximo cerca de 10 clientes por execução do cron atual | uma leitura única de `settings`, portões de tempo, um cron por cliente via fila | M |
-| 5 | A5 e A6: Home e página IA leem milhões de linhas | `src/home.ts:89-262`, `src/dashboard.ts:112-155` | Home 3,1 M a 19,1 M de linhas; página IA 5,6 M a 23 M; a reescrita com `leads.last_at` deu o mesmo resultado em 0,5 ms contra 375 ms | índices simples em `created_at`, `COUNT` em `leads` no lugar de `COUNT(DISTINCT)` | P a M |
+| 5 | A5 e A6: Home e página IA leem milhões de linhas | `src/home.ts:89-262`, `src/dashboard.ts:112-155` | Home 3,1 M a 19,1 M de linhas; página IA 5,6 M a 23 M; a reescrita com `leads.last_at` deu o mesmo resultado em 0,5 ms contra 375 ms | índices simples em `created_at`, `COUNT` em `leads` no lugar de `COUNT(DISTINCT)` | M a G (rollup incluído) |
 | 6 | A7: abas do Inbox varrem todo o índice recente | `src/dashboard.ts:276-303` | aba "Precisam de você" 572 ms a 200 mil leads | colunas `needs_you` e `unread` mantidas na gravação | M |
 | 7 | A8: um único Durable Object `inbox` para todos | `src/live.ts:41-44` | o trabalho cresce com eventos vezes abas totais e as abas recebem ids de leads de outros clientes | `idFromName(tenant)`, ping único por operação | M |
 | 8 | A9: o publicador tem capacidade global (10 posts por minuto, 25 variantes) e desiste em 15 minutos | `src/hub/publish.ts:24-90` | rajada de 3.000 posts leva 5 h; acima de 375 variantes pendentes há falso "falhou" | limites por cliente, polling por mensagem em fila | M |
@@ -40,11 +40,12 @@ Limites desta medição: contas sintéticas e uniformes, sem produção. Não se
 
 **Recomendação (relatório 05, opção 3b):** `ecoa-control` (D1) guarda Usuários, Clientes, assinaturas e roteamento. Cada Cliente é um Durable Object `Tenant` (`idFromName` com UUID imutável) cujo SQLite guarda as 23 tabelas FewChat e as 8 `hub_*`, sem mudar o esquema. Um adaptador D1 do tamanho do `test/d1shim.ts` (53 linhas) troca o banco sem tocar as 418 chamadas `.prepare(` de `src/`, o que preserva a possibilidade de receber atualizações do FewChat (divergência atual em `meta.ts`, `comments.ts` e `flows.ts`: 31 inserções e 16 remoções).
 
-**Opções descartadas:** `tenant_id` em toda tabela (reescreve 418 consultas, bate nos 10 GB e na serialização de um banco único, encerra o merge com o upstream); D1 por cliente (binding estático exige um deploy a cada cadastro, e a existência de binding dinâmico NÃO FOI CONFIRMADA); Workers for Platforms (só compensa se cada cliente rodar código próprio).
+**Opções descartadas:** `tenant_id` em toda tabela (reescreve 418 consultas, bate nos 10 GB e na serialização de um banco único (premissa, não verificada, relatório 02 A18), encerra o merge com o upstream); D1 por cliente (binding estático exige um deploy a cada cadastro, e a existência de binding dinâmico NÃO FOI CONFIRMADA); Workers for Platforms (só compensa se cada cliente rodar código próprio).
 
 **Reversão explícita da decisão D1.** `docs/hub/plan.md:54` diz "DM automation on ONE Instagram account only" e o plano e o `CLAUDE.md` descrevem um sistema de dono único. Com o SaaS isso passa a valer só dentro de cada Cliente (um motor, uma conta de DM) e é REVERTIDO no sistema, que passa a ter N motores. Mudanças necessárias (relatório 05, seção 11): sai a frase de que nenhum guarda de webhook é necessário, porque o roteamento por `entry.id` vira obrigatório; D4 (Development mode sem App Review) vira o portão F7; as suposições de dono único (`plan.md:42-50`) viram tarefas de F1 e F3; o `CLAUDE.md` deixa de descrever "sua conta Cloudflare" e a trava por `IG_HANDLE`. Nenhum desses arquivos foi alterado nesta missão.
 
 **Divergências entre relatórios e como resolvi:**
+- Os relatórios 02 e 04 discutem "um D1 por cliente" (viável em preço: US$ 0,10 por banco acima de 100 mil bancos). O relatório 05 prevalece com Durable Object e SQLite porque o binding de D1 é estático (um deploy por cadastro; binding dinâmico NÃO CONFIRMADO) e porque o adaptador preserva as 418 consultas. A viabilidade do adaptador sobre o SQLite do objeto é inferência, sem protótipo: valide em F0.
 - O relatório 09 acrescenta ao 05: estado `canceled` em `tenants.status`, `plan_key` e campos de trial e downgrade agendado em `subscriptions`. Prevalece o 09, que é a especificação de cobrança.
 - O relatório 06 (A1) exige que o Worker de entrada não tenha binding chamado `DB`, para que um caminho esquecido falhe em vez de ler o banco errado. Prevalece o 06, é um requisito de segurança.
 - O relatório 06 (S3) pede contexto explícito passado a `graph()`, em vez de depender só de `AsyncLocalStorage`, cujo comportamento dentro de um Durable Object não foi verificado (relatório 05). Prevalece o 06.
@@ -68,7 +69,7 @@ O que fazer já, por ter prazo fora do seu controle: abrir a Business Verificati
 
 ## 5. Roteiro por fases
 
-Premissa do relatório 05: um desenvolvedor em tempo integral com agentes, dias úteis. Total de 42 a 61 dias. A coluna "agentes" é a sugestão para o próximo prompt.
+Premissa do relatório 05: um desenvolvedor em tempo integral com agentes, dias úteis. Total de 42 a 60 dias (F7 não tem esforço de engenharia estimado). A coluna "agentes" é a sugestão para o próximo prompt.
 
 | Fase | Conteúdo | Esforço | Risco | Depende de Meta ou LinkedIn | Agentes e modelo sugeridos |
 |---|---|---|---|---|---|
@@ -95,6 +96,7 @@ Fonte: relatório 08. Premissas não verificadas: câmbio R$ 5,50, Pix 1%, impos
 | IA (beta) | teto US$ 1 | não inclusa | teto US$ 6 | teto US$ 15 |
 | Margem bruta, pior caso e típico | | 77% | 49% e 65% | 46% e 62% |
 
+- Nos planos anuais, a margem no pior caso é de 39,8% (Pro, R$ 99 por mês) e 40,4% (Agência, R$ 269 por mês); Inicial anual 72,5%.
 - O custo que decide é a IA: cerca de US$ 0,04 por resposta no modelo atual, estimativa com premissa não medida (relatórios 06 e 08). Por isso o teto é em dinheiro e checado antes de cada chamada.
 - O Pro anual fica 0,2 ponto abaixo da meta de 40% no pior caso, e isso está avisado no relatório 08.
 - Teste grátis custa cerca de R$ 9 por inscrito. Não há plano gratuito permanente.
