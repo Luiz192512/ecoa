@@ -11,6 +11,7 @@ import * as db from "../src/db";
 import { handleRead } from "../src/flows";
 import { graphStats } from "../src/graph";
 import { learnFromHandoffs } from "../src/learn";
+import { refreshProfiles } from "../src/profiles";
 import { automationsBody } from "../src/admin_flows";
 import worker from "../src/index";
 import type { Env } from "../src/setter";
@@ -54,6 +55,22 @@ describe("hot queries stay on indexes", () => {
     await db.leadsNeedingDraft(spy, NOW, 45_000, false);
     await db.leadsNeedingDraft(spy, NOW, 45_000, true);
     expect(await problems(d1, sql)).toEqual([]);
+  });
+
+  // Index names are in migrations/perf_1_indexes.sql. The old single query walked leads_by_recent end to end every minute.
+  it("the profile refresh seeks its two indexes instead of walking every lead", async () => {
+    const { d1, spy, sql } = recording();
+    await db.setSetting(d1, "ig_token", "IGAAtest");
+    await refreshProfiles(env(spy), NOW);
+    const looks = sql.filter((s) => s.includes("profile_at"));
+    expect(looks.length).toBe(2); // none pending, so the second still runs for the stale ones
+    for (const s of looks) {
+      const { results } = await d1.prepare(`EXPLAIN QUERY PLAN ${s}`).all<{ detail: string }>();
+      const plan = results.map((r) => r.detail).join(" | ");
+      expect(plan).not.toMatch(/SCAN/);
+      expect(plan).toMatch(/leads_unprofiled|leads_by_profile/);
+    }
+    expect(await problems(d1, looks)).toEqual([]);
   });
 
   it("handoffs waiting to be learned from", async () => {

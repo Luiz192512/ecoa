@@ -24,12 +24,18 @@ export async function saveProfile(d1: D1Database, leadId: string, p: { username:
 export async function refreshProfiles(env: Env, now: number): Promise<void> {
   const token = await db.getSetting(env.DB, "ig_token");
   if (!token) return;
-  const { results } = await env.DB.prepare(
-    `SELECT subscriber_id FROM leads WHERE (profile_at IS NULL OR profile_at < ?1) AND members IS NULL ORDER BY COALESCE(last_at, created_at) DESC LIMIT ?2`,
+  const limit = unifiedToken(token) ? PER_TICK_UNIFIED : PER_TICK;
+  // Two seeks (migrations/perf_1_indexes.sql) instead of one walk over every lead: never looked up first, newest thread
+  // first, then the oldest lookups past STALE_MS with whatever room is left.
+  const { results: fresh } = await env.DB.prepare(
+    `SELECT subscriber_id FROM leads WHERE profile_at IS NULL AND members IS NULL ORDER BY COALESCE(last_at, created_at) DESC LIMIT ?1`,
   )
-    .bind(now - STALE_MS, unifiedToken(token) ? PER_TICK_UNIFIED : PER_TICK)
+    .bind(limit)
     .all<{ subscriber_id: string }>();
-  for (const { subscriber_id } of results) {
+  const { results: stale } = await env.DB.prepare(`SELECT subscriber_id FROM leads WHERE profile_at < ?1 AND members IS NULL ORDER BY profile_at LIMIT ?2`)
+    .bind(now - STALE_MS, limit - fresh.length)
+    .all<{ subscriber_id: string }>();
+  for (const { subscriber_id } of [...fresh, ...stale]) {
     if (metaBusy(Date.now(), "lookup")) break; // what's left of that budget is for people writing in right now
     await saveProfile(env.DB, subscriber_id, await fetchProfile(token, subscriber_id), now);
   }
