@@ -3,6 +3,7 @@
 
 import * as db from "./db";
 import type { MetaEvent } from "./meta";
+import type { Settings } from "./settings";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -27,8 +28,8 @@ export async function pauseOnManualReply(d1: D1Database): Promise<boolean> {
 }
 
 // 0 = a manual-reply pause never lifts on its own.
-export async function autoResumeHours(d1: D1Database): Promise<number> {
-  const v = await db.getSetting(d1, "auto_resume_hours");
+export async function autoResumeHours(d1: D1Database, snap?: Settings): Promise<number> {
+  const v = await db.getSetting(d1, "auto_resume_hours", snap);
   const n = Number(v);
   return v !== null && v !== "" && Number.isFinite(n) && n >= 0 ? n : 6;
 }
@@ -100,8 +101,8 @@ async function automated(d1: D1Database, ev: MetaEvent): Promise<boolean> {
   return (row?.n ?? 0) >= 3;
 }
 
-export async function resumeManualPauses(d1: D1Database, now: number): Promise<void> {
-  const hours = await autoResumeHours(d1);
+export async function resumeManualPauses(d1: D1Database, now: number, snap?: Settings): Promise<void> {
+  const hours = await autoResumeHours(d1, snap);
   if (!hours) return;
   await d1
     .prepare(

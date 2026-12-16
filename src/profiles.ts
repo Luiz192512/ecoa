@@ -4,6 +4,7 @@
 import * as db from "./db";
 import { fetchProfile, metaBusy, unifiedToken } from "./meta";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const STALE_MS = 3 * 24 * 60 * 60 * 1000;
 // Unified login's calls come out of the Meta app's own budget (RATE_LIMITED in src/meta.ts), where 40 lookups a minute
@@ -21,8 +22,8 @@ export async function saveProfile(d1: D1Database, leadId: string, p: { username:
     .run();
 }
 
-export async function refreshProfiles(env: Env, now: number): Promise<void> {
-  const token = await db.getSetting(env.DB, "ig_token");
+export async function refreshProfiles(env: Env, now: number, snap?: Settings): Promise<void> {
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   if (!token) return;
   const limit = unifiedToken(token) ? PER_TICK_UNIFIED : PER_TICK;
   // Two seeks (migrations/perf_1_indexes.sql) instead of one walk over every lead. A quarter of the batch is kept for

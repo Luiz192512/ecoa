@@ -17,7 +17,7 @@ import { authorizeUrl, exchangeCode, exchangeUnified, graph, graphUnheld, fetchP
 import { applyUpdate, mediaRoute, saveParts, saveReplyTo } from "./attachments";
 import { legalPage } from "./pages";
 import { saveProfile } from "./profiles";
-import { withSettings } from "./settings";
+import { Settings, withSettings } from "./settings";
 import { FAVICON, FAVICON_SVG } from "./theme";
 import { syncJoins } from "./joins";
 import { syncRoster } from "./roster";
@@ -95,14 +95,21 @@ async function handleMeta(req: Request, env: Env, ctx: ExecutionContext): Promis
   return new Response("ok");
 }
 
+// `keys` as they are now: from the cron's snapshot, which loads them at the start of the run (src/settings.ts, add a key
+// there when one is added here), or from one query when there is no snapshot.
+async function readKeys(env: Env, keys: string[], snap?: Settings): Promise<{ get(key: string): string | undefined }> {
+  if (snap) return { get: (key) => snap.peek(key) };
+  const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map((_, i) => `?${i + 1}`).join(", ")})`)
+    .bind(...keys)
+    .all<{ key: string; value: string }>();
+  return new Map(results.map((r) => [r.key, r.value]));
+}
+
 // The account id a Unified login token addresses in place of "me" (src/meta.ts), set before anything calls Instagram.
 // An install that never uses Unified login reads nothing for it.
 // Also Meta's rate-limit hold and the last busy reading (src/meta.ts), the same one query.
-async function login(env: Env): Promise<void> {
-  const { results } = await env.DB.prepare(
-    `SELECT key, value FROM settings WHERE key IN ('ig_token', 'ig_account_id', 'ig_token_previous', 'meta_hold', 'meta_usage', 'page_id', 'page_token', 'page_route')`,
-  ).all<{ key: string; value: string }>();
-  const s = new Map(results.map((r) => [r.key, r.value]));
+async function login(env: Env, snap?: Settings): Promise<void> {
+  const s = await readKeys(env, ["ig_token", "ig_account_id", "ig_token_previous", "meta_hold", "meta_usage", "page_id", "page_token", "page_route"], snap);
   const unified = Boolean(env.META_LOGIN_CONFIG_ID);
   useAccount(unified ? (s.get("ig_account_id") ?? null) : null);
   // Messages go out through the account's Facebook Page once it's known (`page` in src/meta.ts); setting page_route = off sends them on the account again.
@@ -135,10 +142,9 @@ async function keepPage(env: Env, p: Page | null | undefined): Promise<void> {
   }
 }
 const savePage = async (env: Env, token: string, accountId: string): Promise<void> => keepPage(env, await findPage(token, accountId));
-async function ensurePage(env: Env, now: number): Promise<void> {
+async function ensurePage(env: Env, now: number, snap?: Settings): Promise<void> {
   if (!env.META_LOGIN_CONFIG_ID) return;
-  const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN ('ig_token', 'ig_account_id', 'page_token', 'page_checked_at')`).all<{ key: string; value: string }>();
-  const s = new Map(results.map((r) => [r.key, r.value]));
+  const s = await readKeys(env, ["ig_token", "ig_account_id", "page_token", "page_checked_at"], snap);
   const [token, account] = [s.get("ig_token"), s.get("ig_account_id")];
   if (!token || !unifiedToken(token) || !account || s.get("page_token") || now - Number(s.get("page_checked_at") ?? 0) < 10 * 60_000) return;
   await savePage(env, token, account);
@@ -440,32 +446,35 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      Promise.all([withSettings(env), login(env)]).then(async ([e]) => {
+      // The run's one read of `settings`, passed to every step as `snap` (src/settings.ts). If it fails, no step gets one
+      // and each reads what it needs itself.
+      Settings.load(env.DB).catch(() => undefined).then(async (snap) => {
+        const [e] = await Promise.all([withSettings(env, snap), login(env, snap)]);
         // Each step on its own: one failing never stops the rest, and five failures in a row text the owner.
-        const failing = await failingSteps(e.DB).catch(() => undefined); // unread: each step asks for itself
+        const failing = snap ? snap.failing : await failingSteps(e.DB).catch(() => undefined); // unread: each step asks for itself
         const step = (name: string, run: () => Promise<unknown>) => cronStep(e, name, Date.now(), run, failing);
         return Promise.all([
-          step("setter", () => tick(e, Date.now())),
-          step("flow delays", () => runDueFlows(e, Date.now())),
-          step("resume", () => resumeInbound(e, Date.now())), // DMs and taps a database restart cut off
+          step("setter", () => tick(e, Date.now(), snap)),
+          step("flow delays", () => runDueFlows(e, Date.now(), snap)),
+          step("resume", () => resumeInbound(e, Date.now(), snap)), // DMs and taps a database restart cut off
           // While Meta's rate limit holds (or the budget is nearly used), what can wait does; see RATE_LIMITED in src/meta.ts.
-          step("broadcasts", async () => metaBusy() || runBroadcasts(e, Date.now())), // a few a minute, inside the 24h window only
-          step("skool joins", () => syncJoins(e, Date.now())), // new Skool members, matched to their DM lead
-          step("skool roster", () => syncRoster(e, Date.now())), // members + churned, so the setter never pitches a customer
-          step("skool facts", () => refreshCommunity(e, Date.now())), // call times, size, activity, classroom
+          step("broadcasts", async () => metaBusy() || runBroadcasts(e, Date.now(), snap)), // a few a minute, inside the 24h window only
+          step("skool joins", () => syncJoins(e, Date.now(), undefined, snap)), // new Skool members, matched to their DM lead
+          step("skool roster", () => syncRoster(e, Date.now(), snap)), // members + churned, so the setter never pitches a customer
+          step("skool facts", () => refreshCommunity(e, Date.now(), undefined, snap)), // call times, size, activity, classroom
           step("learn", () => learnFromHandoffs(e, Date.now())), // The owner's own answers to handoffs become knowledge
           step("funnel moves", () => refreshMoves(e, Date.now())), // the funnel's furthest move per lead
           // Held, a retry would only use up one of the comment's tries.
-          step("comment queue", async () => metaHeld() || drainComments(e.DB, await getSetting(e.DB, "ig_token"), e.SKOOL_LINK, Date.now())),
-          step("comment backfill", async () => metaBusy(Date.now(), "read") || syncComments(e, Date.now())), // comments the webhook missed
-          step("backlog replies", async () => metaBusy(Date.now(), "read") || tellBacklog(e, await getSetting(e.DB, "ig_token"), Date.now())), // refused comments from before the DM-keyword reply, one a minute
-          step("next post", async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token"), Date.now())), // a Next Post or Reel trigger finds its post
-          step("page", () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
-          step("message keys", () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
+          step("comment queue", async () => metaHeld() || drainComments(e.DB, await getSetting(e.DB, "ig_token", snap), e.SKOOL_LINK, Date.now())),
+          step("comment backfill", async () => metaBusy(Date.now(), "read") || syncComments(e, Date.now(), snap)), // comments the webhook missed
+          step("backlog replies", async () => metaBusy(Date.now(), "read") || tellBacklog(e, await getSetting(e.DB, "ig_token", snap), Date.now())), // refused comments from before the DM-keyword reply, one a minute
+          step("next post", async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token", snap), Date.now())), // a Next Post or Reel trigger finds its post
+          step("page", () => ensurePage(e, Date.now(), snap)), // Unified login: the Page that messages go out through
+          step("message keys", () => fillMessageKeys(e.DB, snap)), // messages.mkey: finds a message by either login's id
           step("hub publish", () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
-          step("hub insights", () => runInsights(e as HubEnv, Date.now())), // daily analytics snapshots, hourly (a full 3-day pass every 6 hours)
-          step("hub refresh", () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
-          step("health", () => checkHealth(e, Date.now())),
+          step("hub insights", () => runInsights(e as HubEnv, Date.now(), snap)), // daily analytics snapshots, hourly (a full 3-day pass every 6 hours)
+          step("hub refresh", () => refreshTokensHourly(e, Date.now(), snap)), // social tokens expiring within 7 days
+          step("health", () => checkHealth(e, Date.now(), snap)),
         ]);
       }),
     );

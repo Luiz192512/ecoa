@@ -6,6 +6,7 @@ import { ORIGIN } from "./brand";
 import * as db from "./db";
 import { metaHeld, metaHeldUntil } from "./meta";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -121,8 +122,8 @@ export async function cronStep(env: Env, name: string, now: number, run: () => P
   }
 }
 
-// Cron: sends failing, comment DMs backing up, the webhook gone quiet.
-export async function checkHealth(env: Env, now: number): Promise<void> {
+// Cron: sends failing, comment DMs backing up, the webhook gone quiet. `snap`: the run's snapshot of settings.
+export async function checkHealth(env: Env, now: number, snap?: Settings): Promise<void> {
   if (metaHeld(now)) {
     const until = new Date(metaHeldUntil()).toISOString().slice(11, 16);
     await alert(env, "meta-limit", "Meta's rate limit", `Instagram answered "request limit reached". FewChat holds its calls until ${until} UTC; comment DMs and automation messages wait and go out after.`, now);
@@ -146,7 +147,7 @@ export async function checkHealth(env: Env, now: number): Promise<void> {
     await alert(env, "queue", `${queue.n} comment DMs waiting`, `Instagram's 750/hour private-reply cap or errors are holding them; the oldest has waited ${Math.round((now - (queue.oldest ?? now)) / MIN)} min. They keep retrying for 7 days.`, now);
   }
 
-  const heard = Number((await db.getSetting(env.DB, "webhook_at")) ?? 0);
+  const heard = Number((await db.getSetting(env.DB, "webhook_at", snap)) ?? 0);
   if (heard && now - heard > QUIET_MS) {
     await alert(env, "webhook", "Instagram webhook is quiet", `Nothing from Instagram for ${Math.round((now - heard) / MIN)} min. The DM and comment backfills keep catching up, but check the Meta app's webhook subscription.`, now);
   }

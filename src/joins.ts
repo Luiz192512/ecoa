@@ -6,6 +6,7 @@
 import { LINK_RE, SKOOL_GROUPS, skoolLinkSql } from "./brand";
 import * as db from "./db";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const GROUP = SKOOL_GROUPS[0];
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
@@ -274,7 +275,7 @@ export async function recordJoin(d1: D1Database, member: Member, match: Match, n
 // Cron: every 10 minutes, match any member who joined since the newest one we've seen. The first run looks back 30
 // days, which backfills the history and doubles as a backtest of the matcher.
 const FIRST_RUN_LOOKBACK_MS = 30 * DAY;
-export async function syncJoins(env: Env & { SKOOL_AUTH_TOKEN?: string }, now: number, fetchMembers: (token: string, page: number) => Promise<Member[]> = fetchNewestMembers): Promise<number> {
+export async function syncJoins(env: Env & { SKOOL_AUTH_TOKEN?: string }, now: number, fetchMembers: (token: string, page: number) => Promise<Member[]> = fetchNewestMembers, snap?: Settings): Promise<number> {
   // Joins matched before `path` existed get it once.
   const { results: unclassified } = await env.DB.prepare(`SELECT member_id, subscriber_id, joined_at FROM joins WHERE subscriber_id IS NOT NULL AND path IS NULL LIMIT 50`).all<{
     member_id: string;
@@ -287,11 +288,11 @@ export async function syncJoins(env: Env & { SKOOL_AUTH_TOKEN?: string }, now: n
       env.DB.prepare(`UPDATE leads SET move_at = NULL WHERE subscriber_id = ?1`).bind(j.subscriber_id),
     ]);
   if (!env.SKOOL_AUTH_TOKEN) return 0;
-  const last = Number((await db.getSetting(env.DB, "joins_sync_at")) ?? 0);
+  const last = Number((await db.getSetting(env.DB, "joins_sync_at", snap)) ?? 0);
   if (now - last < SYNC_EVERY_MS) return 0;
-  await db.setSetting(env.DB, "joins_sync_at", String(now));
+  await db.setSetting(env.DB, "joins_sync_at", String(now), snap);
   // Done up to here: only moved after a full pass, so a run cut short just resumes (recorded joins are skipped).
-  const since = Number((await db.getSetting(env.DB, "joins_watermark")) ?? 0) || now - FIRST_RUN_LOOKBACK_MS;
+  const since = Number((await db.getSetting(env.DB, "joins_watermark", snap)) ?? 0) || now - FIRST_RUN_LOOKBACK_MS;
   const fetched: Member[] = [];
   for (let page = 1; page <= 25; page++) {
     const batch = await fetchMembers(env.SKOOL_AUTH_TOKEN, page);
@@ -302,6 +303,6 @@ export async function syncJoins(env: Env & { SKOOL_AUTH_TOKEN?: string }, now: n
   const skip = new Set(done.map((d) => d.member_id));
   const fresh = fetched.filter((m) => !skip.has(m.member_id)).sort((a, b) => a.joined_at - b.joined_at);
   for (const m of fresh) await recordJoin(env.DB, m, decideMatch(await candidates(env.DB, m)), now);
-  if (fetched.length) await db.setSetting(env.DB, "joins_watermark", String(Math.max(...fetched.map((m) => m.joined_at))));
+  if (fetched.length) await db.setSetting(env.DB, "joins_watermark", String(Math.max(...fetched.map((m) => m.joined_at))), snap);
   return fresh.length;
 }

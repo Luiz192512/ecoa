@@ -6,6 +6,7 @@
 import { COMMUNITY, SKOOL_GROUPS } from "./brand";
 import { norm } from "./joins";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 import * as db from "./db";
 
 const GROUP = SKOOL_GROUPS[0];
@@ -177,12 +178,12 @@ export async function tagLeads(d1: D1Database, leads: string[], now: number): Pr
 }
 
 // Cron: a few roster pages every 10 minutes, cycling active then churned (a full lap takes a few hours), then matching.
-export async function syncRoster(env: Env, now: number): Promise<void> {
+export async function syncRoster(env: Env, now: number, snap?: Settings): Promise<void> {
   if (!env.SKOOL_AUTH_TOKEN) return;
-  const last = Number((await db.getSetting(env.DB, "roster_at")) ?? 0);
+  const last = Number((await db.getSetting(env.DB, "roster_at", snap)) ?? 0);
   if (now - last < EVERY_MS) return;
-  await db.setSetting(env.DB, "roster_at", String(now));
-  let [tab, page] = ((await db.getSetting(env.DB, "roster_cursor")) ?? "active:1").split(":") as [Tab, string];
+  await db.setSetting(env.DB, "roster_at", String(now), snap);
+  let [tab, page] = ((await db.getSetting(env.DB, "roster_cursor", snap)) ?? "active:1").split(":") as [Tab, string];
   let p = Number(page) || 1;
   const touched: string[] = [];
   for (let n = 0; n < PAGES_PER_RUN; n++) {
@@ -191,7 +192,7 @@ export async function syncRoster(env: Env, now: number): Promise<void> {
     if (!rows.length || p * PAGE >= total) [tab, p] = [TABS[(TABS.indexOf(tab) + 1) % TABS.length], 1];
     else p++;
   }
-  await db.setSetting(env.DB, "roster_cursor", `${tab}:${p}`);
+  await db.setSetting(env.DB, "roster_cursor", `${tab}:${p}`, snap);
   touched.push(...(await matchRoster(env.DB, now)));
   await tagLeads(env.DB, touched, now);
 }

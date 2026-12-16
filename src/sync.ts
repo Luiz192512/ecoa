@@ -11,6 +11,7 @@ import * as db from "./db";
 import { fetchProfile, graph, midKey, unifiedToken } from "./meta";
 import { saveProfile } from "./profiles";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 // The account's Instagram id as conversations report it (17841...). Not settings.ig_user_id, which is OAuth's
 // app-scoped id. Looked up once from /me and cached.
@@ -69,26 +70,26 @@ export const syncText = (m: ApiMessage) => {
 // Rich fields so missed messages get their structure too; if Instagram rejects them (code 100), the old set.
 let richFields = true;
 
-async function saveStep(env: Env, step: number, now: number): Promise<void> {
-  await db.setSetting(env.DB, "sync_step", String(step));
-  await db.setSetting(env.DB, "sync_step_at", String(now));
+async function saveStep(env: Env, step: number, now: number, snap?: Settings): Promise<void> {
+  await db.setSetting(env.DB, "sync_step", String(step), snap);
+  await db.setSetting(env.DB, "sync_step_at", String(now), snap);
 }
 
-export async function syncRecent(env: Env, now: number): Promise<number> {
-  const token = await db.getSetting(env.DB, "ig_token");
+export async function syncRecent(env: Env, now: number, snap?: Settings): Promise<number> {
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   if (!token) return 0;
-  let me = await db.getSetting(env.DB, ME_KEY);
+  let me = await db.getSetting(env.DB, ME_KEY, snap);
   if (!me) {
     me = (await graph<{ user_id: string }>(`/me?fields=user_id`, { headers: { Authorization: `Bearer ${token}` } })).user_id;
-    await db.setSetting(env.DB, ME_KEY, me);
+    await db.setSetting(env.DB, ME_KEY, me, snap);
   }
-  const watermark = Number((await db.getSetting(env.DB, "sync_at")) ?? 0);
+  const watermark = Number((await db.getSetting(env.DB, "sync_at", snap)) ?? 0);
   // Unified login refuses the rich fields here every time, and a refused request comes out of the app's own small
   // budget (RATE_LIMITED in src/meta.ts): it starts on the plain ones.
   const rich = richFields && !unifiedToken(token);
-  const saved = Math.min(Math.max(Math.trunc(Number(await db.getSetting(env.DB, "sync_step"))) || 0, 0), SYNC_STEPS.length - 1);
-  const step = saved && now - (Number(await db.getSetting(env.DB, "sync_step_at")) || 0) > STEP_UP_MS ? saved - 1 : saved;
-  if (step !== saved) await saveStep(env, step, now);
+  const saved = Math.min(Math.max(Math.trunc(Number(await db.getSetting(env.DB, "sync_step", snap))) || 0, 0), SYNC_STEPS.length - 1);
+  const step = saved && now - (Number(await db.getSetting(env.DB, "sync_step_at", snap)) || 0) > STEP_UP_MS ? saved - 1 : saved;
+  if (step !== saved) await saveStep(env, step, now, snap);
   const [perPage, perThread] = SYNC_STEPS[step];
   const fields = `id,participants,updated_time,messages.limit(${perThread}){created_time,from,message,${rich ? MSG_FIELDS : "id,attachments{mime_type}"}}`;
   let next: string | undefined = `/me/conversations?platform=instagram&limit=${perPage}&fields=${encodeURIComponent(fields)}`;
@@ -100,14 +101,14 @@ export async function syncRecent(env: Env, now: number): Promise<number> {
       page = await graph(next.replace("https://graph.instagram.com/v26.0", ""), { headers: { Authorization: `Bearer ${token}` } });
     } catch (e) {
       if (TOO_MUCH.test(String(e)) && step < SYNC_STEPS.length - 1) {
-        await saveStep(env, step + 1, now);
+        await saveStep(env, step + 1, now, snap);
         console.error(`sync: asked for too much, now ${SYNC_STEPS[step + 1].join(" conversations x ")} messages:`, e);
-        return syncRecent(env, now);
+        return syncRecent(env, now, snap);
       }
       if (!rich || pageNo || !/code 100\b/.test(String(e))) throw e;
       richFields = false;
       console.error("sync: rich message fields rejected, using the plain ones:", e);
-      return syncRecent(env, now);
+      return syncRecent(env, now, snap);
     }
     let reachedOld = false;
     for (const c of page.data) {
@@ -129,7 +130,7 @@ export async function syncRecent(env: Env, now: number): Promise<number> {
     next = reachedOld ? undefined : page.paging?.next;
   }
   // First run: start the watermark at now so we don't walk the whole history (the backfill does that).
-  await db.setSetting(env.DB, "sync_at", String(watermark ? newest : now));
+  await db.setSetting(env.DB, "sync_at", String(watermark ? newest : now), snap);
   return added;
 }
 

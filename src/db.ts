@@ -1,4 +1,5 @@
 import { midKey } from "./meta";
+import type { Settings } from "./settings";
 
 export interface Lead {
   subscriber_id: string;
@@ -148,19 +149,22 @@ export async function recordEcho(db: D1Database, subscriberId: string, text: str
   return true;
 }
 
-export async function getSetting(db: D1Database, key: string): Promise<string | null> {
+// `snap`: the cron's snapshot of settings (src/settings.ts); left out, the database is asked.
+export async function getSetting(db: D1Database, key: string, snap?: Settings): Promise<string | null> {
+  if (snap) return snap.get(key);
   const row = await db.prepare(`SELECT value FROM settings WHERE key = ?1`).bind(key).first<{ value: string }>();
   return row?.value ?? null;
 }
 
-export async function setSetting(db: D1Database, key: string, value: string): Promise<void> {
+export async function setSetting(db: D1Database, key: string, value: string, snap?: Settings): Promise<void> {
+  if (snap) return snap.set(key, value);
   await db.prepare(`INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(key, value).run();
 }
 
 // messages.mkey (migrations/mkey.sql) for every message with an id, a batch a minute from a watermark: the history
 // once (about 160 batches), then whatever arrived since. One UPDATE per batch, by primary key.
-export async function fillMessageKeys(db: D1Database): Promise<number> {
-  const from = Number((await getSetting(db, "mkey_id")) ?? 0);
+export async function fillMessageKeys(db: D1Database, snap?: Settings): Promise<number> {
+  const from = Number((await getSetting(db, "mkey_id", snap)) ?? 0);
   const { results } = await db.prepare(`SELECT id, mid FROM messages WHERE id > ?1 ORDER BY id LIMIT 1000`).bind(from).all<{ id: number; mid: string | null }>();
   if (!results.length) return 0;
   const rows = results.flatMap((r) => {
@@ -179,6 +183,7 @@ export async function fillMessageKeys(db: D1Database): Promise<number> {
       : []),
     db.prepare(`INSERT INTO settings (key, value) VALUES ('mkey_id', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(String(results[results.length - 1].id)),
   ]);
+  snap?.remember("mkey_id", String(results[results.length - 1].id)); // written in the batch above
   return rows.length;
 }
 
