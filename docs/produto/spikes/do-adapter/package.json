@@ -1,0 +1,11 @@
+{
+  "name": "spike-do-adapter",
+  "private": true,
+  "type": "module",
+  "description": "F0 spike: FewChat's D1 surface over a Durable Object's SQLite. Local only; uses the repo root's wrangler and vitest.",
+  "scripts": {
+    "collect": "cd ../../../.. && npx vitest run --config docs/produto/spikes/do-adapter/vitest.config.ts",
+    "dev": "npx wrangler dev --local --port 8799",
+    "measure": "node run.mjs"
+  }
+}

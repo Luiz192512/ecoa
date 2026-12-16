@@ -1,0 +1,11 @@
+// F0 spike, local only: `npx wrangler dev --local`. No account, no routes, nothing remote. Never deploy this.
+{
+  "name": "spike-do-adapter",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TENANT", "class_name": "Tenant" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tenant"] }],
+  // Local D1 only, to compare query plans with the object's SQLite. The id is a placeholder, never a real database.
+  "d1_databases": [{ "binding": "DB", "database_name": "spike", "database_id": "00000000-0000-0000-0000-000000000000" }]
+}

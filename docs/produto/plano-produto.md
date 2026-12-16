@@ -148,3 +148,9 @@ Fonte: relatório 08. Premissas não verificadas: câmbio R$ 5,50, Pix 1%, impos
 - Não houve medição em produção, não foi simulada queda do WebSocket, e o editor de automações e o compositor não foram auditados (relatório 03). A revisão de XSS foi por amostragem; não foram lidos `src/hub/net/*`, `joins.ts`, `roster.ts` (relatório 06).
 - A conformidade é levantamento de requisitos, não parecer jurídico. Documentos finais, tributação e termos do LinkedIn exigem advogado e contador.
 - O que não é escopo desta missão: implementar qualquer coisa, deploy, push, contato com Meta, LinkedIn ou provedores.
+
+## Atualizações de 16/12/2026
+
+- **F1** aplicada e em produção desde o PR 2 (A1, A3, índices, S1, A4 parcial). A segunda rodada (A4 completo e parte barata do A2) está na branch `luiz/f1-restante`: ver `docs/produto/f1-relatorio-execucao.md`. `REVIEW_PASSWORD` não está definido em produção, então o S1 estava ativo antes da correção.
+- **F0** (adaptador de Durable Object): a opção 3b continua de pé, com ajustes para o F3 em `docs/produto/f0-validacao-adaptador-do.md`.
+- **Decisões 1 a 3 da seção 8, respondidas:** 1 cliente = 1 motor de DM; a Enz paga a IA com teto por plano e BYOK como opção; o app Meta atual vira o de produção. Seguem abertas: provedor de cobrança, e-mail transacional, pessoa jurídica, domínio, acesso da equipe aos consoles, política de suspensão, `/manychat` e Skool no v1.

@@ -53,3 +53,21 @@ Veredito: **APROVADO COM RESSALVAS**. Sem achados críticos nem altos. Achados:
 ## Não verificado
 
 Planos de consulta e latência em D1 remoto; planos das outras consultas sobre `leads` depois do novo índice `leads_by_created` (só as consultas quentes têm teste); os números de produção.
+
+## Segunda rodada (branch `luiz/f1-restante`, 16/12/2026)
+
+Decisões registradas: 1 cliente = 1 motor de DM; a Enz paga a IA com teto por plano e BYOK como opção; o app Meta atual vira o de produção.
+
+**A4 completo** (`bdef967`): o `scheduled()` cria um instantâneo `Settings` (`src/settings.ts`) com um único `SELECT` das chaves fixas, passado como parâmetro opcional aos passos, com gravação direta no D1 e depois no instantâneo. Se a leitura falhar, cada passo lê sozinho. Sem estado de módulo novo. Cron ocioso conectado (shim local): 61 para 39 instruções preparadas, `getSetting` avulsos de 18 para 0, `leadsNeedingDraft` de 3 chamadas para 1.
+
+**Parte barata do A2** (`3102ad9`): o `checkHealth` reaproveita a lista de leads esperando rascunho que o `tick` já calculou (espera de até 30 s; se passar, consulta sozinho). Sem coluna nova: `needs_reply_since` continua para uma rodada futura.
+
+**Revisão independente (Opus): APROVADO COM RESSALVAS.** Corrigidos: A1, o alerta "leads esperando a IA" podia disparar à toa quando a sincronização recuperava DMs antigas (`5dca658`, e depois só conta como respondido quem recebeu rascunho de fato, assim o alerta de IA quebrada, sem chave de API, continua valendo); A2, falha da leitura única agora vai para `errors` (`f02a563`); A3, chave fora do instantâneo vai ao D1 e há teste que trava as listas de `login` e `ensurePage` (`21345f3`); nota sobre `webhook_at` e `ig_token` no instantâneo (`8c49cc7`). 675 testes em 62 arquivos passando, typecheck limpo.
+
+**Adiado:** leituras avulsas no caminho de resposta da IA e do Hub (`setter.ts` envio, `learn.ts`, `friendHandles`, `click_key`, `hub/accounts.ts`) e as leituras em SQL puro do `comments.ts`, que outros caminhos gravam e que um instantâneo deixaria velhas num post viral. Coluna `needs_reply_since` do A2.
+
+**Não verificado:** o plano de consulta do instantâneo em D1 remoto e a duração real do `tick` em produção. Nada desta rodada foi implantado.
+
+## F0: validação do adaptador de Durable Object
+
+Relatório: `docs/produto/f0-validacao-adaptador-do.md`; protótipo em `docs/produto/spikes/do-adapter/`. Decisão: a opção 3b do relatório 05 continua de pé. Confirmado no `wrangler dev --local`: esquema e migrations aplicam sem alteração (33 tabelas), `batch` atômico, planos de consulta idênticos, `AsyncLocalStorage` isolado por objeto, alarme como cron. Ajustes que o plano não previa: migrations que terminam em comentário falham depois de aplicar tudo (executor do F3 roda cada arquivo dentro de transação junto com o registro), prefixo `D1_ERROR` ausente (afeta `DB_BLIP`), `meta.changes` precisa vir de `changes()`, e o estado de módulo é compartilhado entre objetos no mesmo isolate. Só local: produção não foi provada.
