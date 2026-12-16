@@ -6,7 +6,7 @@ import { automationsPage, handleAdminPost, role, lockedOut, noteFailure, samePas
 import { drainComments, handleComment, lockNextPost, tellBacklog } from "./comments";
 import { syncComments } from "./comment_sync";
 import { runBroadcasts } from "./broadcast";
-import { checkHealth, cronStep, logError, webhookSeen } from "./health";
+import { checkHealth, cronStep, failingSteps, logError, webhookSeen } from "./health";
 import { flowsAdminPost, flowsPage } from "./admin_flows";
 import { consoleRoute } from "./dashboard";
 import { fillMessageKeys, getLead, getSetting, recordInbound, setSetting } from "./db";
@@ -440,32 +440,34 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      Promise.all([withSettings(env), login(env)]).then(([e]) =>
+      Promise.all([withSettings(env), login(env)]).then(async ([e]) => {
         // Each step on its own: one failing never stops the rest, and five failures in a row text the owner.
-        Promise.all([
-          cronStep(e, "setter", Date.now(), () => tick(e, Date.now())),
-          cronStep(e, "flow delays", Date.now(), () => runDueFlows(e, Date.now())),
-          cronStep(e, "resume", Date.now(), () => resumeInbound(e, Date.now())), // DMs and taps a database restart cut off
+        const failing = await failingSteps(e.DB).catch(() => undefined); // unread: each step asks for itself
+        const step = (name: string, run: () => Promise<unknown>) => cronStep(e, name, Date.now(), run, failing);
+        return Promise.all([
+          step("setter", () => tick(e, Date.now())),
+          step("flow delays", () => runDueFlows(e, Date.now())),
+          step("resume", () => resumeInbound(e, Date.now())), // DMs and taps a database restart cut off
           // While Meta's rate limit holds (or the budget is nearly used), what can wait does; see RATE_LIMITED in src/meta.ts.
-          cronStep(e, "broadcasts", Date.now(), async () => metaBusy() || runBroadcasts(e, Date.now())), // a few a minute, inside the 24h window only
-          cronStep(e, "skool joins", Date.now(), () => syncJoins(e, Date.now())), // new Skool members, matched to their DM lead
-          cronStep(e, "skool roster", Date.now(), () => syncRoster(e, Date.now())), // members + churned, so the setter never pitches a customer
-          cronStep(e, "skool facts", Date.now(), () => refreshCommunity(e, Date.now())), // call times, size, activity, classroom
-          cronStep(e, "learn", Date.now(), () => learnFromHandoffs(e, Date.now())), // The owner's own answers to handoffs become knowledge
-          cronStep(e, "funnel moves", Date.now(), () => refreshMoves(e, Date.now())), // the funnel's furthest move per lead
+          step("broadcasts", async () => metaBusy() || runBroadcasts(e, Date.now())), // a few a minute, inside the 24h window only
+          step("skool joins", () => syncJoins(e, Date.now())), // new Skool members, matched to their DM lead
+          step("skool roster", () => syncRoster(e, Date.now())), // members + churned, so the setter never pitches a customer
+          step("skool facts", () => refreshCommunity(e, Date.now())), // call times, size, activity, classroom
+          step("learn", () => learnFromHandoffs(e, Date.now())), // The owner's own answers to handoffs become knowledge
+          step("funnel moves", () => refreshMoves(e, Date.now())), // the funnel's furthest move per lead
           // Held, a retry would only use up one of the comment's tries.
-          cronStep(e, "comment queue", Date.now(), async () => metaHeld() || drainComments(e.DB, await getSetting(e.DB, "ig_token"), e.SKOOL_LINK, Date.now())),
-          cronStep(e, "comment backfill", Date.now(), async () => metaBusy(Date.now(), "read") || syncComments(e, Date.now())), // comments the webhook missed
-          cronStep(e, "backlog replies", Date.now(), async () => metaBusy(Date.now(), "read") || tellBacklog(e, await getSetting(e.DB, "ig_token"), Date.now())), // refused comments from before the DM-keyword reply, one a minute
-          cronStep(e, "next post", Date.now(), async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token"), Date.now())), // a Next Post or Reel trigger finds its post
-          cronStep(e, "page", Date.now(), () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
-          cronStep(e, "message keys", Date.now(), () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
-          cronStep(e, "hub publish", Date.now(), () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
-          cronStep(e, "hub insights", Date.now(), () => runInsights(e as HubEnv, Date.now())), // daily analytics snapshots, hourly (a full 3-day pass every 6 hours)
-          cronStep(e, "hub refresh", Date.now(), () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
-          cronStep(e, "health", Date.now(), () => checkHealth(e, Date.now())),
-        ]),
-      ),
+          step("comment queue", async () => metaHeld() || drainComments(e.DB, await getSetting(e.DB, "ig_token"), e.SKOOL_LINK, Date.now())),
+          step("comment backfill", async () => metaBusy(Date.now(), "read") || syncComments(e, Date.now())), // comments the webhook missed
+          step("backlog replies", async () => metaBusy(Date.now(), "read") || tellBacklog(e, await getSetting(e.DB, "ig_token"), Date.now())), // refused comments from before the DM-keyword reply, one a minute
+          step("next post", async () => metaHeld(Date.now(), "read") || lockNextPost(e.DB, await getSetting(e.DB, "ig_token"), Date.now())), // a Next Post or Reel trigger finds its post
+          step("page", () => ensurePage(e, Date.now())), // Unified login: the Page that messages go out through
+          step("message keys", () => fillMessageKeys(e.DB)), // messages.mkey: finds a message by either login's id
+          step("hub publish", () => publishTick(e as HubEnv, ORIGIN, Date.now())), // due posts to the publish queue, pending ones polled
+          step("hub insights", () => runInsights(e as HubEnv, Date.now())), // daily analytics snapshots, hourly (a full 3-day pass every 6 hours)
+          step("hub refresh", () => refreshTokensHourly(e, Date.now())), // social tokens expiring within 7 days
+          step("health", () => checkHealth(e, Date.now())),
+        ]);
+      }),
     );
   },
 } satisfies ExportedHandler<Env, SendJob>;

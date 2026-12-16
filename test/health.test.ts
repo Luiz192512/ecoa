@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeD1 } from "./d1shim";
 import * as db from "../src/db";
-import { checkHealth, cronStep, recentProblems, webhookSeen } from "../src/health";
+import { checkHealth, cronStep, failingSteps, recentProblems, webhookSeen } from "../src/health";
+import worker from "../src/index";
 import type { Env } from "../src/setter";
 
 const MIN = 60_000;
@@ -135,6 +136,34 @@ describe("cron step failure counter", () => {
     expect(w.total()).toBe(before + 1);
     await cronStep(spied, "setter", T + 5 * MIN, boom); // a new streak starts from zero
     expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("1");
+  });
+
+  it("with the failing steps read once, a step that was not failing asks the database nothing", async () => {
+    const e = env();
+    const w = settingsChanges(e.DB);
+    const spied = { ...e, DB: w.spy } as Env;
+    await cronStep(spied, "setter", T, boom);
+    await cronStep(spied, "resume", T, boom);
+    expect([...(await failingSteps(e.DB))].sort()).toEqual(["resume", "setter"]);
+    const seen: string[] = [];
+    const watching = { prepare: (sql: string) => (seen.push(sql), e.DB.prepare(sql)), batch: e.DB.batch } as unknown as D1Database;
+    const snapshot = await failingSteps(e.DB);
+    await cronStep({ ...e, DB: watching } as Env, "flow delays", T + MIN, async () => {}, snapshot);
+    expect(seen).toEqual([]);
+    await cronStep({ ...e, DB: watching } as Env, "setter", T + MIN, async () => {}, snapshot); // was failing: reset
+    expect(await db.getSetting(e.DB, "cron_fail:setter")).toBe("0");
+    expect(await db.getSetting(e.DB, "cron_fail:resume")).toBe("1");
+  });
+
+  it("an idle cron run reads the failing steps once and writes no cron_fail", async () => {
+    const e = env();
+    const seen: string[] = [];
+    const watching = { prepare: (sql: string) => (seen.push(sql), e.DB.prepare(sql)), batch: e.DB.batch } as unknown as D1Database;
+    const jobs: Promise<unknown>[] = [];
+    await worker.scheduled({} as ScheduledController, { ...e, DB: watching, AUTOPILOT: "false", TRANSPORT: "meta", SKOOL_LINK: "https://x" } as Env, { waitUntil: (p: Promise<unknown>) => void jobs.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext);
+    await Promise.all(jobs);
+    expect(seen.filter((s) => s.includes("cron_fail"))).toHaveLength(1);
+    expect(seen.filter((s) => /^\s*UPDATE settings SET value = '0'/.test(s))).toEqual([]);
   });
 });
 
