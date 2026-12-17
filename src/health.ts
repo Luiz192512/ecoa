@@ -6,6 +6,7 @@ import { ORIGIN } from "./brand";
 import * as db from "./db";
 import { metaHeld, metaHeldUntil } from "./meta";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -85,8 +86,15 @@ export async function recentProblems(d1: D1Database, since: number): Promise<Pro
 
 // Leads who spoke last 30+ min ago (inside the 24h window) with no draft. With the AI on these mean the setter is broken;
 // with it off they're waiting on the owner. Threads switched on one at a time (ai_on) count as "on" either way.
-export async function waitingLeads(env: Env, now: number): Promise<{ broken: number; offWaiting: number }> {
+// `found`: who the setter's tick found waiting for a draft in this cron run (any thread, quiet 45s or more) and did not
+// draft for, handed over so this doesn't ask again. Left out, the database is asked.
+export async function waitingLeads(env: Env, now: number, found?: db.Lead[]): Promise<{ broken: number; offWaiting: number }> {
   const aiOn = env.AUTOPILOT === "true";
+  if (found) {
+    const quiet = found.filter((l) => (l.last_inbound_at ?? 0) <= now - WAITING_MS);
+    const shouldDraft = aiOn ? quiet : quiet.filter((l) => l.ai_on === 1);
+    return { broken: shouldDraft.length, offWaiting: quiet.length - shouldDraft.length };
+  }
   const shouldDraft = await db.leadsNeedingDraft(env.DB, now, WAITING_MS, !aiOn);
   const all = aiOn ? shouldDraft : await db.leadsNeedingDraft(env.DB, now, WAITING_MS, false);
   return { broken: shouldDraft.length, offWaiting: all.length - shouldDraft.length };
@@ -121,8 +129,9 @@ export async function cronStep(env: Env, name: string, now: number, run: () => P
   }
 }
 
-// Cron: sends failing, comment DMs backing up, the webhook gone quiet.
-export async function checkHealth(env: Env, now: number): Promise<void> {
+// Cron: sends failing, comment DMs backing up, the webhook gone quiet. `snap`: the run's snapshot of settings.
+// `found`: the setter's list of leads waiting for a draft, if it will have one (see waitingLeads); undefined = ask.
+export async function checkHealth(env: Env, now: number, snap?: Settings, found?: Promise<db.Lead[] | undefined>): Promise<void> {
   if (metaHeld(now)) {
     const until = new Date(metaHeldUntil()).toISOString().slice(11, 16);
     await alert(env, "meta-limit", "Meta's rate limit", `Instagram answered "request limit reached". FewChat holds its calls until ${until} UTC; comment DMs and automation messages wait and go out after.`, now);
@@ -146,7 +155,7 @@ export async function checkHealth(env: Env, now: number): Promise<void> {
     await alert(env, "queue", `${queue.n} comment DMs waiting`, `Instagram's 750/hour private-reply cap or errors are holding them; the oldest has waited ${Math.round((now - (queue.oldest ?? now)) / MIN)} min. They keep retrying for 7 days.`, now);
   }
 
-  const heard = Number((await db.getSetting(env.DB, "webhook_at")) ?? 0);
+  const heard = Number((await db.getSetting(env.DB, "webhook_at", snap)) ?? 0);
   if (heard && now - heard > QUIET_MS) {
     await alert(env, "webhook", "Instagram webhook is quiet", `Nothing from Instagram for ${Math.round((now - heard) / MIN)} min. The DM and comment backfills keep catching up, but check the Meta app's webhook subscription.`, now);
   }
@@ -162,7 +171,7 @@ export async function checkHealth(env: Env, now: number): Promise<void> {
 
   // The AI on (master switch or a thread switched on by hand) and not drafting is a fault. The AI being off is the owner's
   // choice (off until further notice since 2026-11-19), so that only shows on the Dashboard's Problems card, no alert.
-  const waiting = await waitingLeads(env, now);
+  const waiting = await waitingLeads(env, now, await found);
   if (waiting.broken) {
     await alert(env, "unanswered", `${waiting.broken} leads waiting on the AI`, `They wrote 30+ min ago, the AI is on for them, and no reply was drafted. See Problems on the Dashboard.`, now);
   }

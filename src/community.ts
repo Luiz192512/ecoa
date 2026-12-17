@@ -6,6 +6,7 @@
 import { SKOOL_GROUPS } from "./brand";
 import * as db from "./db";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const GROUP = SKOOL_GROUPS[0];
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
@@ -114,14 +115,14 @@ export function renderCommunity(c: Community, now: number): string {
   return lines.join("\n");
 }
 
-export async function refreshCommunity(env: Env, now: number, fetcher: (token: string) => Promise<Community> = fetchCommunity): Promise<void> {
+export async function refreshCommunity(env: Env, now: number, fetcher: (token: string) => Promise<Community> = fetchCommunity, snap?: Settings): Promise<void> {
   if (!env.SKOOL_AUTH_TOKEN) return;
-  if (now - Number((await db.getSetting(env.DB, "community_at")) ?? 0) < EVERY_MS) return;
+  if (now - Number((await db.getSetting(env.DB, "community_at", snap)) ?? 0) < EVERY_MS) return;
   try {
     await db.setSetting(env.DB, "community_facts", renderCommunity(await fetcher(env.SKOOL_AUTH_TOKEN), now));
-    await db.setSetting(env.DB, "community_at", String(now));
+    await db.setSetting(env.DB, "community_at", String(now), snap);
   } catch (e) {
-    await db.setSetting(env.DB, "community_at", String(now - EVERY_MS + RETRY_MS)); // try again in 30 min, keep the old facts
+    await db.setSetting(env.DB, "community_at", String(now - EVERY_MS + RETRY_MS), snap); // try again in 30 min, keep the old facts
     throw e;
   }
 }

@@ -14,6 +14,7 @@ import { findByName, loadGraph, moreOf, publish, triggersOf, type ActionItem, ty
 import { fillLink } from "./manychat";
 import { fetchProfile, graph, messagingOf, metaHeld, metaHeldUntil, midKey, RATE_LIMITED, senderAction, subscribe, type MetaEvent, type Routed, hmacHex } from "./meta";
 import { pace, type Env } from "./setter";
+import type { Settings } from "./settings";
 
 const INLINE_DELAY_S = 15; // webhook work gets about 30s after the response
 const WALK_SLEEP_MS = 20_000; // pauses + typing one walk may spend; the sends themselves need the rest of those 30s
@@ -649,7 +650,7 @@ export const inboundFlow = (env: Env, token: string, ev: MetaEvent, sig: Signal 
   finishInbound(env.DB, ev.mid, "DM flow", `${ev.lead_id} ${ev.mid}`, now, () => handleInboundFlow(env, token, ev, sig, isNew, now));
 
 // Cron: DMs and taps whose automation the database cut off, and messages left "sending" by one.
-export async function resumeInbound(env: Env, now: number): Promise<number> {
+export async function resumeInbound(env: Env, now: number, snap?: Settings): Promise<number> {
   if (metaHeld(now)) return 0; // Meta's rate limit: they wait (src/meta.ts)
   await env.DB.prepare(`UPDATE flow_sends SET status = 'failed', error = 'interrupted: the database restarted mid-send' WHERE status = 'sending' AND created_at < ?1`)
     .bind(now - 10 * 60_000)
@@ -659,7 +660,7 @@ export async function resumeInbound(env: Env, now: number): Promise<number> {
     mid: string;
     flow_pending: string;
   }>();
-  const token = await db.getSetting(env.DB, "ig_token");
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   let n = 0;
   for (const r of results) {
     const p = JSON.parse(r.flow_pending) as Pending;
@@ -679,14 +680,14 @@ export async function resumeInbound(env: Env, now: number): Promise<number> {
 }
 
 // Cron: smart delays that are due. Cancelled when the lead has said anything since (they're in a live chat now).
-export async function runDueFlows(env: Env, now: number): Promise<void> {
+export async function runDueFlows(env: Env, now: number, snap?: Settings): Promise<void> {
   if (metaHeld(now)) return; // Meta's rate limit: they wait (src/meta.ts)
   // A batch a minute, so what a rate limit parked (parkLimited) doesn't all go out in the minute it lifts.
   const { results } = await env.DB.prepare(`SELECT * FROM flow_runs WHERE status = 'scheduled' AND run_at <= ?1 ORDER BY run_at, id LIMIT 100`)
     .bind(now)
     .all<{ id: number; trigger_id: number; subscriber_id: string; after_position: number; node_id: string | null; after_msg_id: number }>();
   if (!results.length) return;
-  const token = await db.getSetting(env.DB, "ig_token");
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   for (const r of results) {
     const claimed = await env.DB.prepare(`UPDATE flow_runs SET status = 'done' WHERE id = ?1 AND status = 'scheduled'`).bind(r.id).run();
     if (!claimed.meta.changes) continue;

@@ -9,6 +9,7 @@ import { getAccount, loadTokens, setStatus } from "./accounts";
 import { importKey } from "./crypto";
 import { adapters } from "./net";
 import type { HubEnv, InsightRow, Network } from "./types";
+import type { Settings } from "../settings";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -42,11 +43,11 @@ export async function saveInsights(db: D1Database, rows: InsightRow[], now: numb
 // Cron, every minute: does real work at most every hour (settings gate), a few accounts per run, one at a time,
 // skipping accounts in 'reconnect'. An account whose stored days don't reach 28 days back looks back 28 days; otherwise
 // every 6 hours a run looks back 3 days (networks revise recent numbers) and the hourly runs in between 2 days. Outbound calls are capped per run (FETCH_SOFT / FETCH_HARD).
-export async function runInsights(env: HubEnv, now: number): Promise<void> {
-  if (now - Number((await getSetting(env.DB, "hub_insights_at")) ?? 0) < GATE_MS) return;
-  await setSetting(env.DB, "hub_insights_at", String(now));
-  const fullRun = now - Number((await getSetting(env.DB, "hub_insights_full_at")) ?? 0) >= FULL_MS;
-  if (fullRun) await setSetting(env.DB, "hub_insights_full_at", String(now));
+export async function runInsights(env: HubEnv, now: number, snap?: Settings): Promise<void> {
+  if (now - Number((await getSetting(env.DB, "hub_insights_at", snap)) ?? 0) < GATE_MS) return;
+  await setSetting(env.DB, "hub_insights_at", String(now), snap);
+  const fullRun = now - Number((await getSetting(env.DB, "hub_insights_full_at", snap)) ?? 0) >= FULL_MS;
+  if (fullRun) await setSetting(env.DB, "hub_insights_full_at", String(now), snap);
 
   const { results } = await env.DB.prepare(
     `SELECT a.id, a.network, a.dm_engine, d.u, d.oldest FROM hub_accounts a

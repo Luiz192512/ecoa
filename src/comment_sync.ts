@@ -8,6 +8,7 @@ import * as db from "./db";
 import { alert } from "./health";
 import { graph } from "./meta";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 const EVERY_MS = 3 * 60_000;
 const OVERLAP_MS = 10 * 60_000; // re-read a little behind the watermark: Instagram's timestamps and our clock differ
@@ -20,16 +21,16 @@ interface RawComment {
   from?: { id?: string; username?: string };
 }
 
-export async function syncComments(env: Env, now: number): Promise<number> {
-  const last = Number((await db.getSetting(env.DB, "comments_sync_at")) ?? 0);
+export async function syncComments(env: Env, now: number, snap?: Settings): Promise<number> {
+  const last = Number((await db.getSetting(env.DB, "comments_sync_at", snap)) ?? 0);
   if (now - last < EVERY_MS) return 0;
-  await db.setSetting(env.DB, "comments_sync_at", String(now));
-  const token = await db.getSetting(env.DB, "ig_token");
+  await db.setSetting(env.DB, "comments_sync_at", String(now), snap);
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   if (!token) return 0;
   // First run: start from now, so comments from before (handled by Manychat or nobody) are never DMed late.
-  const since = Number((await db.getSetting(env.DB, "comments_watermark")) ?? 0);
+  const since = Number((await db.getSetting(env.DB, "comments_watermark", snap)) ?? 0);
   if (!since) {
-    await db.setSetting(env.DB, "comments_watermark", String(now));
+    await db.setSetting(env.DB, "comments_watermark", String(now), snap);
     return 0;
   }
 
@@ -42,7 +43,7 @@ export async function syncComments(env: Env, now: number): Promise<number> {
     const recent = await graph<{ data: { id: string }[] }>(`/me/media?fields=id&limit=${RECENT_POSTS}`, { headers: { Authorization: `Bearer ${token}` } });
     for (const m of recent.data) media.add(m.id);
   }
-  const me = await db.getSetting(env.DB, "ig_account_id");
+  const me = await db.getSetting(env.DB, "ig_account_id", snap);
   const from = since - OVERLAP_MS;
   let newest = since;
   let handled = 0;
@@ -68,7 +69,7 @@ export async function syncComments(env: Env, now: number): Promise<number> {
       url = !older && res.paging?.next ? res.paging.next.replace(/^https:\/\/graph\.instagram\.com\/v[\d.]+/, "") : null;
     }
   }
-  await db.setSetting(env.DB, "comments_watermark", String(newest));
+  await db.setSetting(env.DB, "comments_watermark", String(newest), snap);
   if (handled) console.log(`comment sync: ${handled} comments the webhook missed`);
   if (handled >= 3) await alert(env, "missed-comments", `webhook missed ${handled} comments`, "The backfill caught and answered them, but Instagram's comment webhook is dropping events. Check the Meta app's webhook.", now);
   return handled;

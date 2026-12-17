@@ -14,6 +14,7 @@ import { enrichPending } from "./media";
 import { findByIgId, sendBubbles } from "./manychat";
 import { metaBusy, metaHeld, midKey, otherLoginMid, react, refreshToken, senderAction, sendText, unifiedToken } from "./meta";
 import { meter } from "./usage";
+import type { Settings } from "./settings";
 
 export interface Env {
   DB: D1Database;
@@ -294,21 +295,23 @@ async function heart(env: Env, lead: db.Lead, messageId: number): Promise<void> 
 }
 
 // Long-lived Instagram tokens last 60 days; refresh weekly so it never lapses.
-async function keepTokenFresh(env: Env, now: number): Promise<void> {
-  const token = await db.getSetting(env.DB, "ig_token");
-  const at = Number((await db.getSetting(env.DB, "ig_token_at")) ?? 0);
+async function keepTokenFresh(env: Env, now: number, snap?: Settings): Promise<void> {
+  const token = await db.getSetting(env.DB, "ig_token", snap);
+  const at = Number((await db.getSetting(env.DB, "ig_token_at", snap)) ?? 0);
   if (!token || now - at < TOKEN_REFRESH_MS || unifiedToken(token)) return; // a Unified login token can't be refreshed
-  await db.setSetting(env.DB, "ig_token", await refreshToken(token));
-  await db.setSetting(env.DB, "ig_token_at", String(now));
+  await db.setSetting(env.DB, "ig_token", await refreshToken(token), snap);
+  await db.setSetting(env.DB, "ig_token_at", String(now), snap);
 }
 
-export async function tick(env: Env, now: number): Promise<void> {
+// `snap`: the cron run's snapshot of settings. `found` gets, once the drafting below is done, the leads that were waiting
+// for one and still are (not drafted in this run), for checkHealth to count (src/health.ts): the cron asks for them once.
+export async function tick(env: Env, now: number, snap?: Settings, found?: (waiting: db.Lead[]) => void): Promise<void> {
   // What can wait does while Meta's rate limit holds or the budget is nearly used (RATE_LIMITED in src/meta.ts).
   // Each on its own budget (Lane in src/meta.ts; Instagram Login has one for everything).
   if (env.TRANSPORT === "meta") {
-    if (!metaHeld(now)) await keepTokenFresh(env, now).catch((e) => logError(env.DB, "token refresh", null, e, now));
-    if (!metaBusy(now, "lookup")) await refreshProfiles(env, now).catch((e) => logError(env.DB, "profiles", null, e, now));
-    if (!metaBusy(now, "read")) await syncRecent(env, now).catch((e) => logError(env.DB, "DM sync", null, e, now)); // DMs the webhook dropped
+    if (!metaHeld(now)) await keepTokenFresh(env, now, snap).catch((e) => logError(env.DB, "token refresh", null, e, now));
+    if (!metaBusy(now, "lookup")) await refreshProfiles(env, now, snap).catch((e) => logError(env.DB, "profiles", null, e, now));
+    if (!metaBusy(now, "read")) await syncRecent(env, now, snap).catch((e) => logError(env.DB, "DM sync", null, e, now)); // DMs the webhook dropped
   }
 
   // 1. Expire drafts whose 24h window has closed.
@@ -318,7 +321,7 @@ export async function tick(env: Env, now: number): Promise<void> {
   )
     .bind(now - db.WINDOW_MS)
     .run();
-  await resumeManualPauses(env.DB, now);
+  await resumeManualPauses(env.DB, now, snap);
   await settleStuckSends(env, now);
   await env.DB.prepare(`DELETE FROM outbox WHERE created_at < ?1`).bind(now - db.WINDOW_MS).run();
   await pruneMediaCache(env.DB, now);
@@ -328,12 +331,20 @@ export async function tick(env: Env, now: number): Promise<void> {
   // switched on one at a time (ai_on).
   // A few at a time, so a backlog clears in a fraction of the time (each draft is a model call of several seconds).
   const onlyAiOn = env.AUTOPILOT !== "true";
-  const waiting = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, onlyAiOn);
+  const everyone = await db.leadsNeedingDraft(env.DB, now, QUIET_MS, false); // one query; the AI-off cut is made here
+  const waiting = onlyAiOn ? everyone.filter((l) => l.ai_on === 1) : everyone;
+  const answered = new Set<string>(); // leads drafted in this run: DMs the sync just recovered are answered here, not "waiting"
   for (let i = 0; i < waiting.length; i += DRAFTS_AT_ONCE) {
     await Promise.all(
-      waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) => draftFor(env, lead, now).catch((e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now))),
+      waiting.slice(i, i + DRAFTS_AT_ONCE).map((lead) =>
+        draftFor(env, lead, now).then(
+          (draft) => void (draft && answered.add(lead.subscriber_id)), // a null (no key, friend, group, nothing to say) leaves it counted, as before
+          (e) => logError(env.DB, "AI draft", lead.subscriber_id, e, now),
+        ),
+      ),
     );
   }
+  found?.(everyone.filter((l) => !answered.has(l.subscriber_id)));
   for (const lead of await leadsNeedingFollowUp(env.DB, now, onlyAiOn)) {
     try {
       // One shot: sending the nudge books the next one.

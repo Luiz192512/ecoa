@@ -6,6 +6,7 @@ import { loadTokens, setStatus } from "./accounts";
 import { importKey, seal } from "./crypto";
 import { adapters } from "./net";
 import type { HubEnv, Network, TokenSet } from "./types";
+import type { Settings } from "../settings";
 
 const HOUR = 3_600_000;
 const AHEAD_MS = 7 * 24 * HOUR;
@@ -82,8 +83,8 @@ export async function refreshTokens(env: HubEnv, now: number): Promise<{ refresh
 }
 
 // The cron runs every minute; tokens need a look at most once an hour.
-export async function refreshTokensHourly(env: HubEnv, now: number): Promise<void> {
-  if (now - Number((await getSetting(env.DB, "hub_refresh_at")) ?? 0) < HOUR) return;
-  await setSetting(env.DB, "hub_refresh_at", String(now));
+export async function refreshTokensHourly(env: HubEnv, now: number, snap?: Settings): Promise<void> {
+  if (now - Number((await getSetting(env.DB, "hub_refresh_at", snap)) ?? 0) < HOUR) return;
+  await setSetting(env.DB, "hub_refresh_at", String(now), snap);
   await refreshTokens(env, now);
 }

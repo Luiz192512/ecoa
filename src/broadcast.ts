@@ -18,6 +18,7 @@ import * as db from "./db";
 import { startFlow } from "./flows";
 import { alert, logError } from "./health";
 import type { Env } from "./setter";
+import type { Settings } from "./settings";
 
 export interface Broadcast {
   from?: number[] | "any";
@@ -75,9 +76,9 @@ async function stop(env: Env, id: number, status: "paused" | "done", note: strin
   await alert(env, `broadcast:${id}`, `broadcast #${id} ${status}`, note, now, 0);
 }
 
-export async function runBroadcasts(env: Env, now: number): Promise<void> {
+export async function runBroadcasts(env: Env, now: number, snap?: Settings): Promise<void> {
   const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key LIKE 'broadcast:%'`).all<{ key: string; value: string }>();
-  const token = await db.getSetting(env.DB, "ig_token");
+  const token = await db.getSetting(env.DB, "ig_token", snap);
   for (const row of results) {
     const id = Number(row.key.slice("broadcast:".length));
     const b = JSON.parse(row.value) as Broadcast;
